@@ -6,6 +6,8 @@ The project is designed as a single deployable web application rather than a mic
 
 ![ClubGear home screen](docs/readme-assets/home.png)
 
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
 ## What ClubGear Does
 
 ClubGear helps clubs manage their operational data in one place:
@@ -22,7 +24,7 @@ ClubGear helps clubs manage their operational data in one place:
 
 ## Screenshots
 
-The following screenshots were captured from the local development profile on `http://localhost:5007`.
+Captured from a local host with the demo data (`ClubGear__SeedDemoData=true`), release 2026.12.0.
 
 ![ClubGear login screen](docs/readme-assets/login.png)
 
@@ -38,13 +40,23 @@ The following screenshots were captured from the local development profile on `h
 
 ![ClubGear self-service profile](docs/readme-assets/selfservice-profile.png)
 
+### Administration
+
+![ClubGear configuration](docs/readme-assets/admin-configuration.png)
+
+![ClubGear navigation settings](docs/readme-assets/admin-navigation.png)
+
+![ClubGear mail texts](docs/readme-assets/admin-mail-templates.png)
+
+![ClubGear role permissions](docs/readme-assets/admin-permissions.png)
+
 ### Plugin Administration
 
 ![ClubGear plugin administration](docs/readme-assets/plugin-admin.png)
 
 ## Architecture
 
-ClubGear is an ASP.NET Core 8 MVC monolith with Razor views, EF Core, SQLite, ASP.NET Core Identity, Bootstrap, and xUnit architecture tests.
+ClubGear is an ASP.NET Core 10 MVC monolith with Razor views, EF Core, SQLite, ASP.NET Core Identity, Bootstrap, and xUnit architecture tests.
 
 ![ClubGear system overview](docs/architecture/diagrams/img/ctx-system-overview.png)
 
