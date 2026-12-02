@@ -163,5 +163,6 @@ See `docs/architecture/runtime-deployment.md` for the detailed runtime and deplo
 - [Core Membership Hierarchy](docs/architecture/core-membership-hierarchy.md)
 - [Releases](docs/releases.md)
 - [Runtime and Deployment](docs/architecture/runtime-deployment.md)
+- [Plugin Development Quickstart](docs/plugin-development-quickstart.md)
 - [Plugin Authoring Guide](docs/architecture/plugin-authoring-guide.md)
 - [Plugin Boundary and Compliance](docs/architecture/plugin-boundary-and-compliance.md)

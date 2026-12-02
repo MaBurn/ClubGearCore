@@ -2,13 +2,17 @@
 
 Audience: Plugin-Autoren, Integrationsentwickler, Reviewer
 Scope: Wie Plugins fuer ClubGear erstellt, paketiert, signiert, installiert und aufgerufen werden
-Last-Validated: 2026-11-09
+Last-Validated: 2026-12-02
 
 ## Purpose
 
 Dieses Dokument ist die praktische Schritt-fuer-Schritt-Anleitung zur Plugin-Entwicklung.
 Es beschreibt sowohl die technischen Regeln (Contract-first, Isolation, Sicherheit)
 als auch den konkreten Build-, Packaging- und Installationsablauf.
+
+Für Entwickler ohne Plugin-Vorkenntnisse: [Plugin Development Quickstart](../plugin-development-quickstart.md).
+
+Dieser Guide ist die ausführliche Extension-Point-Referenz. Aktuelle Contract-Versionen und Binary-Kompatibilität stehen in [The Plugin Contract](../plugin-contract.md); die Authoring-Anweisungen dort haben Vorrang vor älteren Beispielen in diesem Dokument.
 
 ## 1. Voraussetzungen
 
@@ -396,6 +400,14 @@ Fuer UI-getriebene Erweiterungen stehen zusaetzlich folgende Contribution-Typen 
 - Member-Slots (`DetailCard`, `EditTab`, `StatusBadge`, `Action`)
 - Admin-Function-Panels ueber `IAdminFunctionPanelProvider`
 - Schema-gesteuerte Eingabeparameter fuer Member-Aktionen und Admin-Befehle
+
+Aktuelle Contract-Facades ab ihren jeweils genannten Versionen:
+- `IPluginHostContext.Actor` ab 1.16.0;
+- `IPluginHostContext.Files` ab 1.17.0;
+- `IPluginHostContext.Notifications` ab 1.19.0;
+- `IPluginHostContext.Roles` und `IPluginHostContext.MemberSearch` ab 1.21.0;
+
+Details und Mindestversionen stehen in [The Plugin Contract](../plugin-contract.md).
 
 Isolationsregel:
 - Handler mit direkten Referenzen auf verbotene Core-Namensraeume werden durch den Host blockiert.
