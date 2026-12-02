@@ -160,4 +160,5 @@ See [Releases](releases.md) for version history, checksums and release artifact 
 - Read [Releases](releases.md) for version history and importable image artifacts.
 - Read [Runtime & Deployment](architecture/runtime-deployment.md) for startup, configuration and container details.
 - Read [System Overview](architecture/system-overview.md) for the core architecture.
+- Read [Plugin Development Quickstart](plugin-development-quickstart.md) to build and install a first plugin.
 - Read [Plugin Authoring Guide](architecture/plugin-authoring-guide.md) before adding or changing plugin behavior.

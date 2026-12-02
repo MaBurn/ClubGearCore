@@ -1,0 +1,12 @@
+{
+  "key": "clubgear.plugin.sampletable",
+  "name": "Sample Table Plugin",
+  "version": "1.0.0",
+  "requiredCoreVersion": ">=1.23.0",
+  "entryPoint": "ClubGear.Plugin.SampleTable.SampleTablePluginModule",
+  "author": "ClubGear",
+  "license": "MIT",
+  "category": "general-extension",
+  "permissions": ["sampletable.items.read", "sampletable.items.manage"],
+  "extensionPoints": ["nav.main", "page.generic"]
+}

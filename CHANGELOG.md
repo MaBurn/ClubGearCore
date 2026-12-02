@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Plugin development docs now include a beginner-friendly lifecycle diagram and quickstart, an
+  executable scaffold script, and an updated authoring guide alongside the sample table plugin.
+
 ## 2026.12.0 — 2026-12-02
 
 ### Added
