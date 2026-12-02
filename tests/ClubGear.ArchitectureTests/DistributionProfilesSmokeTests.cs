@@ -40,7 +40,7 @@ public sealed class DistributionProfilesSmokeTests
         var dockerfilePath = Path.Combine(ResolveRepoRoot(), "Dockerfile");
         var content = File.ReadAllText(dockerfilePath);
 
-        Assert.Contains("FROM mcr.microsoft.com/dotnet/aspnet:8.0", content, StringComparison.Ordinal);
+        Assert.Contains("FROM mcr.microsoft.com/dotnet/aspnet:10.0", content, StringComparison.Ordinal);
         Assert.Contains("ENTRYPOINT [\"dotnet\", \"ClubGear.dll\"]", content, StringComparison.Ordinal);
     }
 

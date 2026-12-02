@@ -83,7 +83,7 @@
                     <span class="text-end flex-shrink-0">
                         @if (summary.LastMessageAtUtc is DateTime at)
                         {
-                            <span class="d-block text-muted small">@at.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                            <span class="d-block text-muted small">@(ClubGear.Services.Core.ClubTime.Format(at, "dd.MM.yyyy HH:mm"))</span>
                         }
                         @if (isUnread)
                         {

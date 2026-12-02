@@ -10,15 +10,12 @@ public sealed class LayoutNavigationTests
         var layoutPath = GetProjectFilePath("Views", "Shared", "_Layout.cshtml");
         var layoutContent = File.ReadAllText(layoutPath);
 
-        // The link text must contain "Berechtigungen"
-        Assert.Contains("Berechtigungen", layoutContent, StringComparison.Ordinal);
+        // The admin dropdown's links are defined in the layout; _NavNode.cshtml renders them.
+        Assert.Contains("\"Berechtigungen\"", layoutContent, StringComparison.Ordinal);
 
-        // The href must point to /Admin/RolePermissions via tag-helper convention
-        // asp-controller="RolePermissions" asp-action="Index" resolves to /Admin/RolePermissions
-        // because the controller has [Route("Admin/RolePermissions")]
-        // We verify both the controller attribute and action attribute are present together
-        Assert.Contains("asp-controller=\"RolePermissions\"", layoutContent, StringComparison.Ordinal);
-        Assert.Contains("asp-action=\"Index\"", layoutContent, StringComparison.Ordinal);
+        // The href must point to /Admin/RolePermissions: the controller has [Route("Admin/RolePermissions")]
+        // and the link is generated from its controller and action.
+        Assert.Contains("Url.Action(\"Index\", \"RolePermissions\")", layoutContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -27,14 +24,17 @@ public sealed class LayoutNavigationTests
         var layoutPath = GetProjectFilePath("Views", "Shared", "_Layout.cshtml");
         var layoutContent = File.ReadAllText(layoutPath);
 
-        // The "Berechtigungen" link must appear within the admin dropdown block
-        // (i.e. after "cg-admin-menu" and before its closing ul tag)
-        var adminMenuStart = layoutContent.IndexOf("cg-admin-menu", StringComparison.Ordinal);
-        Assert.True(adminMenuStart >= 0, "Admin dropdown menu not found in layout.");
+        // The "Berechtigungen" link must be a link of the Administration item (the admin dropdown),
+        // which _NavNode.cshtml renders as the "cg-admin-menu" dropdown.
+        var adminItemStart = layoutContent.IndexOf("NavigationKeys.Admin,", StringComparison.Ordinal);
+        Assert.True(adminItemStart >= 0, "Administration item not found in layout.");
 
-        var berechtigungenIndex = layoutContent.IndexOf("Berechtigungen", StringComparison.Ordinal);
-        Assert.True(berechtigungenIndex > adminMenuStart,
-            "\"Berechtigungen\" link must appear inside the admin dropdown menu.");
+        var berechtigungenIndex = layoutContent.IndexOf("\"Berechtigungen\"", StringComparison.Ordinal);
+        Assert.True(berechtigungenIndex > adminItemStart,
+            "\"Berechtigungen\" link must be a link of the Administration item.");
+
+        var nodeContent = File.ReadAllText(GetProjectFilePath("Views", "Shared", "_NavNode.cshtml"));
+        Assert.Contains("cg-admin-menu", nodeContent, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -52,27 +52,36 @@ public sealed class LayoutNavigationTests
     {
         var layoutContent = File.ReadAllText(GetProjectFilePath("Views", "Shared", "_Layout.cshtml"));
 
-        Assert.Contains("entry.GroupKey", layoutContent, StringComparison.Ordinal);
+        // Entries are grouped by NavigationKeys.For (GroupKey), covered by PluginNavEntryServiceTests;
+        // _NavNode.cshtml renders a group as a dropdown.
+        var nodeContent = File.ReadAllText(GetProjectFilePath("Views", "Shared", "_NavNode.cshtml"));
+        Assert.Contains(".GroupBy(NavigationKeys.For)", layoutContent, StringComparison.Ordinal);
         Assert.Contains("firstEntry.GroupLabel", layoutContent, StringComparison.Ordinal);
-        Assert.Contains("dropdown-menu", layoutContent, StringComparison.Ordinal);
+        Assert.Contains("dropdown-menu", nodeContent, StringComparison.Ordinal);
     }
 
     [Fact]
     public void PluginPageIndex_RendersIconColumnAsBootstrapIcon()
     {
+        // Index renders every cell through _PluginPageCell.cshtml, which owns the icon markup.
         var content = File.ReadAllText(GetProjectFilePath("Views", "PluginPage", "Index.cshtml"));
+        var cell = File.ReadAllText(GetProjectFilePath("Views", "PluginPage", "_PluginPageCell.cshtml"));
 
-        Assert.Contains("col.IsIconColumn", content, StringComparison.Ordinal);
-        Assert.Contains("<i class=\"bi @cellVal\" aria-hidden=\"true\"></i>", content, StringComparison.Ordinal);
+        Assert.Contains("_PluginPageCell.cshtml\" model=\"(col, cellVal, files)\"", content, StringComparison.Ordinal);
+        Assert.Contains("Model.Column.IsIconColumn", cell, StringComparison.Ordinal);
+        Assert.Contains("<i class=\"bi @value\" aria-hidden=\"true\"></i>", cell, StringComparison.Ordinal);
     }
 
     [Fact]
     public void PluginPageDetail_RendersIconColumnAsBootstrapIcon()
     {
+        // Detail renders every value through _PluginPageCell.cshtml too, which owns the icon markup.
         var content = File.ReadAllText(GetProjectFilePath("Views", "PluginPage", "Detail.cshtml"));
+        var cell = File.ReadAllText(GetProjectFilePath("Views", "PluginPage", "_PluginPageCell.cshtml"));
 
-        Assert.Contains("col.IsIconColumn", content, StringComparison.Ordinal);
-        Assert.Contains("<i class=\"bi @value\" aria-hidden=\"true\"></i>", content, StringComparison.Ordinal);
+        Assert.Contains("_PluginPageCell.cshtml\" model=\"(col, value, Model.Files)\"", content, StringComparison.Ordinal);
+        Assert.Contains("Model.Column.IsIconColumn", cell, StringComparison.Ordinal);
+        Assert.Contains("<i class=\"bi @value\" aria-hidden=\"true\"></i>", cell, StringComparison.Ordinal);
     }
 
     [Fact]

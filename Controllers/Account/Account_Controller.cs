@@ -132,7 +132,7 @@ public class AccountController : Controller
 
         if (properties is null)
         {
-            return BadRequest("Unknown provider or incomplete configuration.");
+            return BadRequest("Unbekannter Anbieter oder unvollständige Konfiguration.");
         }
 
         var scheme = properties.Items.TryGetValue("LoginProvider", out var configuredScheme)
@@ -177,7 +177,7 @@ public class AccountController : Controller
         // ProviderError / InternalError
         ModelState.AddModelError(
             string.Empty,
-            outcome.ErrorMessage ?? "External login failed.");
+            outcome.ErrorMessage ?? "Die externe Anmeldung ist fehlgeschlagen.");
         return View(outcome);
     }
 }

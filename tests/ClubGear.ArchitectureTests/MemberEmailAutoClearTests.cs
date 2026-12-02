@@ -320,6 +320,9 @@ public sealed class MemberEmailAutoClearTests
         {
             return (subjectTemplate, bodyTemplate);
         }
+
+        public Task<(string Subject, string Body)> ComposeTemplateAsync(string templateKey, IReadOnlyDictionary<string, string> values, CancellationToken cancellationToken = default)
+            => Task.FromResult((templateKey, templateKey));
     }
 
     private sealed class NoopProfileImageStorageService : IProfileImageStorageService

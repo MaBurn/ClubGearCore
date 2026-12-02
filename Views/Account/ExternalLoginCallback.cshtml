@@ -9,16 +9,16 @@
 {
     <div class="alert alert-warning">
         <p>
-            Ihr externes Konto (<strong>@ViewData["ExternalUserId"]</strong>) ist noch mit keinem
-            ClubGear-Mitgliedskonto verkn&uuml;pft.
+            Dein externes Konto (<strong>@ViewData["ExternalUserId"]</strong>) ist noch mit keinem
+            ClubGear-Mitgliedskonto verknüpft.
         </p>
         @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
         {
             <p>@Model.ErrorMessage</p>
         }
         <p>
-            Bitte melden Sie sich zun&auml;chst mit Ihrem bestehenden Passwort an oder wenden Sie sich
-            an Ihren Administrator, um die Verkn&uuml;pfung einzurichten.
+            Bitte melde dich zunächst mit deinem bestehenden Passwort an oder wende dich
+            an deinen Administrator, um die Verknüpfung einzurichten.
         </p>
     </div>
 
@@ -34,5 +34,5 @@ else
         }
     </div>
 
-    <a asp-action="Login" asp-controller="Account" class="btn btn-secondary">Zur&uuml;ck zur Anmeldung</a>
+    <a asp-action="Login" asp-controller="Account" class="btn btn-secondary">Zurück zur Anmeldung</a>
 }

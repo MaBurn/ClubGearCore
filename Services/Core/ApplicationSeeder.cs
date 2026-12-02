@@ -55,6 +55,10 @@ public class ApplicationSeeder : IApplicationSeeder
         await AddMemberEmailInvalidState_202607240101.ApplyAsync(dbContext, cancellationToken);
         await AddApiKeys_202608310101.ApplyAsync(dbContext, cancellationToken);
         await AddMessageSubstrate_202608310201.ApplyAsync(dbContext, cancellationToken);
+        await AddPluginPageColumnPreferences_202610080101.ApplyAsync(dbContext, cancellationToken);
+        await AddStoredFiles_202611170101.ApplyAsync(dbContext, cancellationToken);
+        await AddPluginNotifications_202611180101.ApplyAsync(dbContext, cancellationToken);
+        await AddPluginPageColumnOrder_202611200101.ApplyAsync(dbContext, cancellationToken);
     }
 
     private static async Task EnsureSystemConfigTableAsync(ApplicationDbContext dbContext, CancellationToken cancellationToken)

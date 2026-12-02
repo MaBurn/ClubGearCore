@@ -1,6 +1,7 @@
 using ClubGear.Models;
 using ClubGear.Services.Abstractions;
 using ClubGear.Services.Authorization;
+using ClubGear.Services.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -37,11 +38,15 @@ public sealed class ConfigController : ControllerBase
             return Ok(new { name, section = section ?? string.Empty, value = string.Empty, description = string.Empty });
         }
 
+        // A credential is never sent back; the form only learns whether one is stored.
+        var secret = ConfigSecrets.IsSecret(match.Section, match.Name);
         return Ok(new
         {
             name = match.Name,
             section = match.Section,
-            value = match.Value,
+            value = secret ? string.Empty : match.Value,
+            isSecret = secret,
+            isSet = secret && !string.IsNullOrEmpty(match.Value),
             description = match.Description
         });
     }
@@ -53,6 +58,12 @@ public sealed class ConfigController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Name))
         {
             return BadRequest(new { success = false, message = "Name ist erforderlich." });
+        }
+
+        // Saving a form without retyping a password keeps the stored one.
+        if (ConfigSecrets.IsSecret(request.Section, request.Name) && string.IsNullOrEmpty(request.Value))
+        {
+            return Ok(new { success = true, message = "Unverändert." });
         }
 
         await _systemConfigService.UpsertAsync(

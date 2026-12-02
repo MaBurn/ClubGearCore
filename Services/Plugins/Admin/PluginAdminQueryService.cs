@@ -96,6 +96,9 @@ public sealed class PluginAdminQueryService : IPluginAdminQueryService
         var permissions = installed is not null
             ? DeserializeArray(installed.PermissionsJson)
             : runtimeModule?.Manifest.Permissions.ToArray() ?? Array.Empty<string>();
+        var notificationKinds = installed is not null
+            ? DeserializeNotificationKinds(installed.NotificationKindsJson)
+            : runtimeModule?.Manifest.NotificationKinds ?? Array.Empty<PluginNotificationKind>();
         var extensionPoints = installed is not null
             ? DeserializeArray(installed.ExtensionPointsJson)
             : runtimeModule?.Manifest.ExtensionPoints.ToArray() ?? Array.Empty<string>();
@@ -131,7 +134,10 @@ public sealed class PluginAdminQueryService : IPluginAdminQueryService
             appliedMigrationCount,
             runtime?.NavEntries.Count ?? 0,
             runtime?.AuditSinks.Count ?? 0,
-            _jobRunner.GetJobStatuses(moduleId).Count(s => s.State == PluginJobRunState.Running));
+            _jobRunner.GetJobStatuses(moduleId).Count(s => s.State == PluginJobRunState.Running))
+        {
+            NotificationKinds = notificationKinds
+        };
     }
 
     private static Version? ParseVersion(string? value)
@@ -158,5 +164,23 @@ public sealed class PluginAdminQueryService : IPluginAdminQueryService
         }
 
         return JsonSerializer.Deserialize<string[]>(json) ?? Array.Empty<string>();
+    }
+
+    private static IReadOnlyList<PluginNotificationKind> DeserializeNotificationKinds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return Array.Empty<PluginNotificationKind>();
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<PluginNotificationKind[]>(json) ?? Array.Empty<PluginNotificationKind>();
+        }
+        catch (JsonException)
+        {
+            // A damaged column must not take the admin detail page down.
+            return Array.Empty<PluginNotificationKind>();
+        }
     }
 }

@@ -17,6 +17,8 @@ services:
       # appsettings.json write next to the binaries, which a container recreate would discard.
       ConnectionStrings__DefaultConnection: "Data Source=/data/clubgear.db"
       Email__PickupDirectory: /data/MailDrop
+      # Files uploaded through plugin pages. Never under wwwroot; the app refuses to start then.
+      FileStorage__RootPath: /data/files
       # Never enable against real member data.
       ClubGear__SeedDemoData: "false"
       Plugins__Enabled: "${CLUBGEAR_PLUGINS_ENABLED:-false}"

@@ -12,6 +12,8 @@ public sealed class PluginUninstallService : IPluginUninstallService
     private readonly IPluginLifecycleService _lifecycleService;
     private readonly IPluginPackageStore _packageStore;
     private readonly ApplicationDbContext _dbContext;
+    private readonly IFileStorageService _fileStorage;
+    private readonly IAuditLogService _auditLogService;
     private readonly ILogger<PluginUninstallService> _logger;
 
     public PluginUninstallService(
@@ -19,16 +21,20 @@ public sealed class PluginUninstallService : IPluginUninstallService
         IPluginLifecycleService lifecycleService,
         IPluginPackageStore packageStore,
         ApplicationDbContext dbContext,
+        IFileStorageService fileStorage,
+        IAuditLogService auditLogService,
         ILogger<PluginUninstallService> logger)
     {
         _statusStore = statusStore;
         _lifecycleService = lifecycleService;
         _packageStore = packageStore;
         _dbContext = dbContext;
+        _fileStorage = fileStorage;
+        _auditLogService = auditLogService;
         _logger = logger;
     }
 
-    public async Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, CancellationToken ct = default)
+    public async Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, string? actor = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
 
@@ -49,7 +55,7 @@ public sealed class PluginUninstallService : IPluginUninstallService
         // Path B: remove plugin data (tables + migration rows) before the combined save
         if (removeData)
         {
-            await RemovePluginDataAsync(moduleId, ct);
+            await RemovePluginDataAsync(moduleId, actor, ct);
         }
 
         // Collect permission keys declared by this plugin, excluding core permissions
@@ -97,8 +103,45 @@ public sealed class PluginUninstallService : IPluginUninstallService
         return new PluginUninstallResult(true, "uninstalled", $"Plugin '{moduleId}' wurde erfolgreich deinstalliert.");
     }
 
-    private async Task RemovePluginDataAsync(string moduleId, CancellationToken ct)
+    private async Task RemovePluginDataAsync(string moduleId, string? actor, CancellationToken ct)
     {
+        var tablesDropped = await DropPluginTablesAsync(moduleId, ct);
+
+        // CORE-02: stored files go only on explicit data deletion. The audit entry is written even
+        // when a step throws; a null count then means that step did not finish.
+        // CORE-04 (K-02): members' notification preferences for this plugin go with its data; the
+        // '*' baseline rows, inbox messages and delivery records stay.
+        // CORE-40: every user's column preferences for this plugin's pages go with its data too.
+        int? notificationPreferencesDeleted = null;
+        int? columnPreferencesDeleted = null;
+        FileBulkDeleteResult? files = null;
+        try
+        {
+            notificationPreferencesDeleted = await _dbContext.MemberNotificationPreferences
+                .Where(p => p.SourceModuleId == moduleId)
+                .ExecuteDeleteAsync(ct);
+            columnPreferencesDeleted = await _dbContext.PluginPageColumnPreferences
+                .Where(p => p.ModuleId == moduleId)
+                .ExecuteDeleteAsync(ct);
+            files = await _fileStorage.DeleteAllForModuleAsync(moduleId, ct);
+        }
+        finally
+        {
+            await _auditLogService.LogAsync(
+                new AuditLogRecord(
+                    "plugin.data.deleted",
+                    Actor: actor,
+                    Source: "PluginAdmin",
+                    TargetType: "Plugin",
+                    TargetId: moduleId,
+                    Metadata: new { tablesDropped, notificationPreferencesDeleted, columnPreferencesDeleted, filesDeleted = files?.Deleted, fileDeletionsFailed = files?.Failed }),
+                CancellationToken.None);
+        }
+    }
+
+    private async Task<int> DropPluginTablesAsync(string moduleId, CancellationToken ct)
+    {
+        var tablesDropped = 0;
         var tablePrefixes = await _dbContext.PluginMigrationStates
             .Where(s => s.PluginKey == moduleId)
             .Select(s => s.TablePrefix)
@@ -125,6 +168,7 @@ public sealed class PluginUninstallService : IPluginUninstallService
                 foreach (var tableName in tableNames)
                 {
                     await _dbContext.Database.ExecuteSqlRawAsync($"DROP TABLE IF EXISTS \"{tableName}\"", ct);
+                    tablesDropped++;
                 }
             }
 
@@ -142,6 +186,8 @@ public sealed class PluginUninstallService : IPluginUninstallService
             _logger.LogWarning(ex, "Fehler beim Entfernen der Plugin-Daten fuer {PluginKey}.", moduleId);
             throw;
         }
+
+        return tablesDropped;
     }
 
     private static IReadOnlyList<string> DeserializePermissionKeys(string? permissionsJson)

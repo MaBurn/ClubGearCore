@@ -5,11 +5,19 @@ namespace ClubGear.Services.Core;
 public class MessageComposer : IMessageComposer
 {
     private readonly ITemplateRenderer _templateRenderer;
+    private readonly IMailTemplateService _mailTemplateService;
 
-    public MessageComposer(ITemplateRenderer templateRenderer)
+    public MessageComposer(ITemplateRenderer templateRenderer, IMailTemplateService mailTemplateService)
     {
         _templateRenderer = templateRenderer;
+        _mailTemplateService = mailTemplateService;
     }
+
+    public Task<(string Subject, string Body)> ComposeTemplateAsync(
+        string templateKey,
+        IReadOnlyDictionary<string, string> values,
+        CancellationToken cancellationToken = default)
+        => _mailTemplateService.RenderAsync(templateKey, values, cancellationToken);
 
     public (string Subject, string Body) Compose(
         string subjectTemplate,

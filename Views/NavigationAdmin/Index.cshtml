@@ -1,0 +1,127 @@
+@using ClubGear.Models.Feedback
+@using ClubGear.Services.Abstractions
+@model IReadOnlyList<NavigationAdminNode>
+@{
+    ViewData["Title"] = "Navigation";
+    var position = ViewData["Position"] is NavigationPosition p ? p : NavigationPosition.Top;
+    var feedback = ViewData["Feedback"] as ActionFeedbackViewModel;
+    var movedKey = TempData["MovedKey"] as string;
+    var movedUp = TempData["MovedUp"] as bool? ?? false;
+    var labels = Model.ToDictionary(node => node.Key, node => node.Label);
+}
+
+<div class="cg-page cg-page--navigation-admin" data-page="navigation-admin">
+    <partial name="_AdminPageHeader" model='"Position, Gruppen und Reihenfolge der Hauptnavigation. Jeder Nutzer sieht nur die Einträge, für die er berechtigt ist."' />
+
+    @if (feedback is not null)
+    {
+        <section class="cg-page-section">
+            <div class="alert @feedback.AlertCssClass mb-0" role="status">@feedback.Message</div>
+        </section>
+    }
+
+<section class="cg-page-section" aria-labelledby="nav-position-heading">
+    <h2 class="h5 mb-3" id="nav-position-heading">Position</h2>
+    <form asp-action="Position" method="post" class="d-flex flex-wrap align-items-center gap-3">
+        @foreach (var (value, text) in new[] { (NavigationPosition.Top, "Oben"), (NavigationPosition.Left, "Links"), (NavigationPosition.Right, "Rechts") })
+        {
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="position" id="nav-position-@value" value="@value" checked="@(position == value)" />
+                <label class="form-check-label" for="nav-position-@value">@text</label>
+            </div>
+        }
+        <button type="submit" class="btn btn-primary btn-sm">Speichern</button>
+    </form>
+    <div class="form-text">Links und rechts erscheint die Navigation als Seitenleiste, auf kleinen Bildschirmen hinter dem Menü-Knopf.</div>
+</section>
+
+<section class="cg-page-section" aria-labelledby="nav-order-heading">
+    <h2 class="h5 mb-3" id="nav-order-heading">Einträge und Gruppen</h2>
+    <p class="text-muted small mb-2">
+        Eine Gruppe dient nur zum Ordnen und hat kein eigenes Ziel. Gruppen dürfen Gruppen enthalten,
+        insgesamt bis zu @INavigationLayoutService.MaxDepth Ebenen.
+    </p>
+
+    <ul class="list-group mb-3" id="nav-tree">
+        @foreach (var node in Model)
+        {
+            <li class="list-group-item" style="padding-inline-start: calc(1rem + @((node.Level - 1) * 1.5)rem);" data-nav-key="@node.Key">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    @if (node.Icon is not null)
+                    {
+                        <i class="bi @node.Icon" aria-hidden="true"></i>
+                    }
+                    <span class="fw-semibold">@node.Label</span>
+                    @if (node.IsCustomGroup)
+                    {
+                        <span class="badge text-bg-secondary">Gruppe</span>
+                    }
+                    <span class="ms-auto d-flex flex-wrap align-items-center gap-1">
+                        <form asp-action="SetParent" method="post" class="d-flex align-items-center gap-1">
+                            <input type="hidden" name="key" value="@node.Key" />
+                            <label class="visually-hidden" for="parent-@node.Key">Übergeordnet für @node.Label</label>
+                            <select class="form-select form-select-sm" id="parent-@node.Key" name="parentKey">
+                                <option value="" selected="@(node.ParentKey is null)">Oberste Ebene</option>
+                                @foreach (var allowed in node.AllowedParentKeys)
+                                {
+                                    <option value="@allowed" selected="@(allowed == node.ParentKey)">in „@labels[allowed]“</option>
+                                }
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">Verschieben</button>
+                        </form>
+                        <form asp-action="Move" method="post" class="d-inline">
+                            <input type="hidden" name="key" value="@node.Key" />
+                            <input type="hidden" name="up" value="true" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" disabled="@node.IsFirstSibling"
+                                    aria-label="@node.Label nach oben" autofocus="@(node.Key == movedKey && movedUp && !node.IsFirstSibling)">
+                                <i class="bi bi-arrow-up" aria-hidden="true"></i>
+                            </button>
+                        </form>
+                        <form asp-action="Move" method="post" class="d-inline">
+                            <input type="hidden" name="key" value="@node.Key" />
+                            <input type="hidden" name="up" value="false" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" disabled="@node.IsLastSibling"
+                                    aria-label="@node.Label nach unten" autofocus="@(node.Key == movedKey && !movedUp && !node.IsLastSibling)">
+                                <i class="bi bi-arrow-down" aria-hidden="true"></i>
+                            </button>
+                        </form>
+                    </span>
+                </div>
+                @if (node.IsCustomGroup)
+                {
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                        <form asp-action="UpdateGroup" method="post" class="d-flex flex-wrap align-items-center gap-1">
+                            <input type="hidden" name="key" value="@node.Key" />
+                            <label class="visually-hidden" for="label-@node.Key">Name der Gruppe</label>
+                            <input class="form-control form-control-sm w-auto" id="label-@node.Key" name="label" value="@node.Label" maxlength="60" required />
+                            <label class="visually-hidden" for="icon-@node.Key">Symbol der Gruppe, zum Beispiel bi-truck</label>
+                            <input class="form-control form-control-sm w-auto" id="icon-@node.Key" name="icon" value="@node.Icon" maxlength="43" placeholder="Symbol, z. B. bi-truck" />
+                            <button type="submit" class="btn btn-sm btn-outline-primary">Umbenennen</button>
+                        </form>
+                        <form asp-action="DeleteGroup" method="post">
+                            <input type="hidden" name="key" value="@node.Key" />
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Gruppe löschen</button>
+                        </form>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+
+    <form asp-action="AddGroup" method="post" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+        <div>
+            <label class="form-label mb-1" for="new-group-label">Neue Gruppe</label>
+            <input class="form-control" id="new-group-label" name="label" maxlength="60" placeholder="Name, z. B. Fahrzeuge" required />
+        </div>
+        <div>
+            <label class="form-label mb-1" for="new-group-icon">Symbol (optional)</label>
+            <input class="form-control" id="new-group-icon" name="icon" maxlength="43" placeholder="bi-truck" />
+        </div>
+        <button type="submit" class="btn btn-primary">Gruppe anlegen</button>
+    </form>
+
+    <form asp-action="Reset" method="post">
+        <button type="submit" class="btn btn-outline-secondary">Gruppen und Reihenfolge zurücksetzen</button>
+    </form>
+</section>
+</div>

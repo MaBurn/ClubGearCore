@@ -224,6 +224,7 @@ public sealed class PluginLifecycleService : IPluginLifecycleService
             PermissionsJson = source.PermissionsJson,
             ExtensionPointsJson = source.ExtensionPointsJson,
             DependenciesJson = source.DependenciesJson,
+            NotificationKindsJson = source.NotificationKindsJson,
             InstalledAtUtc = source.InstalledAtUtc,
             UpdatedAtUtc = source.UpdatedAtUtc
         };

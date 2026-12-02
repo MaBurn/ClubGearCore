@@ -1,0 +1,62 @@
+@using ClubGear.Models.Feedback
+@using ClubGear.Services.Abstractions
+@model IReadOnlyList<MailTemplateView>
+@{
+    ViewData["Title"] = "Mailtexte";
+    var feedback = ViewData["Feedback"] as ActionFeedbackViewModel;
+}
+
+<div class="cg-page cg-page--mail-templates" data-page="mail-templates">
+    <partial name="_AdminPageHeader" model='"Betreff und Text der Mails, die ClubGear selbst versendet. Platzhalter in doppelten geschweiften Klammern werden beim Versand ersetzt."' />
+
+    @if (feedback is not null)
+    {
+        <section class="cg-page-section">
+            <div class="alert @feedback.AlertCssClass mb-0" role="status">@feedback.Message</div>
+        </section>
+    }
+
+    @foreach (var template in Model)
+    {
+        var id = template.Definition.Key.Replace('.', '-');
+        <section class="cg-page-section" aria-labelledby="@id-heading">
+            <div class="card">
+                <div class="card-body">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                        <h2 class="h5 mb-0" id="@id-heading">@template.Definition.Title</h2>
+                        <span class="badge @(template.IsCustomized ? "text-bg-primary" : "bg-secondary")">@(template.IsCustomized ? "Angepasst" : "Standard")</span>
+                    </div>
+                    <p class="text-muted small">@template.Definition.Description</p>
+
+                    <p class="small mb-2">
+                        Platzhalter:
+                        @foreach (var placeholder in template.Definition.Placeholders)
+                        {
+                            <code class="me-2" title="@placeholder.Description@(placeholder.Required ? " (Pflicht)" : string.Empty)">{{@placeholder.Name}}</code>
+                        }
+                    </p>
+
+                    <form asp-action="Save" method="post">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="key" value="@template.Definition.Key" />
+                        <div class="mb-3">
+                            <label class="form-label" for="@id-subject">Betreff</label>
+                            <input class="form-control" id="@id-subject" name="subject" value="@template.Subject" maxlength="200" required />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="@id-body">Text (HTML erlaubt)</label>
+                            <textarea class="form-control font-monospace" id="@id-body" name="body" rows="8" maxlength="20000" required>@template.Body</textarea>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="submit" class="btn btn-primary">Speichern</button>
+                            <button type="submit" class="btn btn-outline-secondary" formaction="@Url.Action("Reset")" formnovalidate
+                                    onclick="return confirm('Auf den Standardtext zurücksetzen?');">
+                                Auf Standard zurücksetzen
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </section>
+    }
+</div>

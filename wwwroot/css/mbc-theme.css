@@ -1,0 +1,93 @@
+/*
+ * MBC colour tokens (source: the MBC website theme, theme.json). Loaded after site.css, so one file
+ * decides what "primary" means for Bootstrap's components. Semantic status colours (success, warning,
+ * danger) are deliberately not part of the palette and stay as Bootstrap defines them.
+ */
+:root {
+  --mbc-ink: #0B151B;
+  --mbc-petrol: #007A8A;
+  --mbc-petrol-hover: #006573;
+  --mbc-petrol-active: #005A66;
+  --mbc-teal: #00B8C7;
+  --mbc-deep-petrol: #07181E;
+  --mbc-graphite: #1A1A1A;
+  --mbc-gray-600: #6B7280;
+  --mbc-gray-200: #E5E7EB;
+  --mbc-surface: #F6F7F8;
+  --mbc-petrol-tint: #E6F3F5;
+
+  --bs-primary: var(--mbc-petrol);
+  --bs-primary-rgb: 0, 122, 138;
+  --bs-primary-text-emphasis: #003D45;
+  --bs-primary-bg-subtle: var(--mbc-petrol-tint);
+  --bs-primary-border-subtle: #99CAD0;
+  --bs-link-color: var(--mbc-petrol);
+  --bs-link-color-rgb: 0, 122, 138;
+  --bs-link-hover-color: var(--mbc-petrol-hover);
+  --bs-link-hover-color-rgb: 0, 101, 115;
+  --bs-body-color: var(--mbc-ink);
+  --bs-body-color-rgb: 11, 21, 27;
+  --bs-secondary-color: var(--mbc-gray-600);
+  --bs-border-color: var(--mbc-gray-200);
+  --bs-focus-ring-color: rgba(0, 122, 138, 0.25);
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--mbc-petrol);
+  --bs-btn-border-color: var(--mbc-petrol);
+  --bs-btn-hover-bg: var(--mbc-petrol-hover);
+  --bs-btn-hover-border-color: var(--mbc-petrol-hover);
+  --bs-btn-active-bg: var(--mbc-petrol-active);
+  --bs-btn-active-border-color: var(--mbc-petrol-active);
+  --bs-btn-disabled-bg: var(--mbc-petrol);
+  --bs-btn-disabled-border-color: var(--mbc-petrol);
+  --bs-btn-focus-shadow-rgb: 0, 122, 138;
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--mbc-petrol);
+  --bs-btn-border-color: var(--mbc-petrol);
+  --bs-btn-hover-bg: var(--mbc-petrol);
+  --bs-btn-hover-border-color: var(--mbc-petrol);
+  --bs-btn-active-bg: var(--mbc-petrol-active);
+  --bs-btn-active-border-color: var(--mbc-petrol-active);
+  --bs-btn-disabled-color: var(--mbc-petrol);
+  --bs-btn-disabled-border-color: var(--mbc-petrol);
+  --bs-btn-focus-shadow-rgb: 0, 122, 138;
+}
+
+.text-primary { color: var(--mbc-petrol) !important; }
+.border-primary { border-color: var(--mbc-petrol) !important; }
+.text-bg-primary { background-color: var(--mbc-petrol) !important; }
+.link-primary { color: var(--mbc-petrol) !important; }
+.link-primary:hover, .link-primary:focus { color: var(--mbc-petrol-hover) !important; }
+
+.form-check-input:checked,
+.form-check-input[type="checkbox"]:indeterminate {
+  background-color: var(--mbc-petrol);
+  border-color: var(--mbc-petrol);
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: #4DB0BB;
+  box-shadow: 0 0 0 0.25rem rgba(0, 122, 138, 0.25);
+}
+
+.nav-tabs .nav-link { color: var(--mbc-petrol); }
+.nav-tabs .nav-link.active { color: var(--mbc-ink); }
+
+.dropdown-item.active,
+.dropdown-item:active,
+.list-group-item.active {
+  background-color: var(--mbc-petrol);
+  border-color: var(--mbc-petrol);
+}
+
+.page-link { color: var(--mbc-petrol); }
+.page-item.active .page-link {
+  background-color: var(--mbc-petrol);
+  border-color: var(--mbc-petrol);
+}
+
+.progress-bar { background-color: var(--mbc-petrol); }

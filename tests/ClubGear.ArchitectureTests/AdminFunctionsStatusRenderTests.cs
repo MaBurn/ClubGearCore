@@ -6,30 +6,14 @@ namespace ClubGear.ArchitectureTests;
 
 /// <summary>
 /// Slice 6, checkboxes 6.2 and 6.3 DoD: Admin › Funktionen shows a distinct badge for
-/// <c>Sent</c>, <c>Bounced</c>, <c>Suppressed</c> and <c>Failed</c> in both notification tables —
-/// the five-row summary on the "Wartung" card and the full log table — instead of the previous
-/// binary green/red expression.
+/// <c>Sent</c>, <c>Bounced</c>, <c>Suppressed</c> and <c>Failed</c> in the notification log table
+/// instead of the previous binary green/red expression. The five-row preview that used to repeat
+/// this table on the configuration tab is gone: the log has one place, the "Protokolle" tab.
 /// </summary>
 public sealed class AdminFunctionsStatusRenderTests
 {
-    private const string SummaryLoopMarker = "Model.NotificationRecords.Take(5)";
     private const string FullTableLoopMarker = "@foreach (var record in Model.NotificationRecords)";
     private const string BadgeCall = "NotificationStatusBadge.Html(record.Status)";
-
-    [Theory]
-    [InlineData("Sent", "bg-success")]
-    [InlineData("Bounced", "bg-warning text-dark")]
-    [InlineData("Suppressed", "bg-secondary")]
-    [InlineData("Failed", "bg-danger")]
-    public void SummaryTable_RendersTheExpectedBadgeForEveryStatus(string status, string expectedCssClass)
-    {
-        Assert.Contains(BadgeCall, SummaryTableBlock(), StringComparison.Ordinal);
-
-        var rendered = NotificationStatusBadge.Html(RecordWith(status).Status);
-
-        Assert.Contains($"badge {expectedCssClass}", rendered, StringComparison.Ordinal);
-        Assert.Contains($">{status}<", rendered, StringComparison.Ordinal);
-    }
 
     [Theory]
     [InlineData("Sent", "bg-success")]
@@ -47,11 +31,12 @@ public sealed class AdminFunctionsStatusRenderTests
     }
 
     [Fact]
-    public void BothStatusColumns_RouteThroughTheSharedBadgeHelper()
+    public void TheStatusColumn_RoutesThroughTheSharedBadgeHelper_AndNoSecondLogTableExists()
     {
         var content = ViewContent();
 
-        Assert.Equal(2, CountOccurrences(content, BadgeCall));
+        Assert.Equal(1, CountOccurrences(content, BadgeCall));
+        Assert.DoesNotContain("NotificationRecords.Take(", content, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -84,8 +69,6 @@ public sealed class AdminFunctionsStatusRenderTests
         CreatedAtUtc = new DateTime(2026, 7, 24, 10, 0, 0, DateTimeKind.Utc)
     };
 
-    private static string SummaryTableBlock() => LoopBlock(SummaryLoopMarker);
-
     private static string FullTableBlock()
     {
         var content = ViewContent();
@@ -94,18 +77,6 @@ public sealed class AdminFunctionsStatusRenderTests
 
         var end = content.IndexOf("</tbody>", start, StringComparison.Ordinal);
         Assert.True(end > start, "Zur vollstaendigen Protokolltabelle fehlt das schliessende </tbody>.");
-
-        return content[start..end];
-    }
-
-    private static string LoopBlock(string marker)
-    {
-        var content = ViewContent();
-        var start = content.IndexOf(marker, StringComparison.Ordinal);
-        Assert.True(start >= 0, $"Marker '{marker}' wurde in Functions.cshtml nicht gefunden.");
-
-        var end = content.IndexOf("</tbody>", start, StringComparison.Ordinal);
-        Assert.True(end > start, $"Zum Marker '{marker}' fehlt das schliessende </tbody>.");
 
         return content[start..end];
     }

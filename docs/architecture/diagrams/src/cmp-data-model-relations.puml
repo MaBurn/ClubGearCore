@@ -25,8 +25,8 @@ entity "Members" as M {
     FamilyMembership : INTEGER
     MembershipDiscount : INTEGER
     MainMemberId : INTEGER FK
-    NotifyViaEmail : INTEGER
-    NotifyViaMatrix : INTEGER
+    NotifyViaEmail : INTEGER (stillgelegt)
+    NotifyViaMatrix : INTEGER (stillgelegt)
     DataprivacyAccepted : INTEGER
     NewsletterConsent : INTEGER
     ProfileImagePath : TEXT
@@ -50,6 +50,19 @@ entity "MemberAddresses" as MA {
     City : TEXT
     Country : TEXT
     IsDefault : INTEGER
+}
+
+entity "MemberNotificationPreferences" as MNP {
+    * Id : INTEGER PK
+    --
+    * MemberId : INTEGER FK
+    * SourceModuleId : TEXT
+    * Kind : TEXT
+    * Channel : TEXT
+    * Enabled : INTEGER
+    * UpdatedAtUtc : TEXT
+    UNIQUE(MemberId, SourceModuleId, Kind, Channel)
+    INDEX(SourceModuleId)
 }
 
 entity "AspNetUsers\n(ApplicationUser)" as AU {
@@ -122,6 +135,7 @@ entity "SystemEventLogs" as SEL {
 }
 
 M ||--o{ MA : "1:N (Cascade Delete)"
+M ||--o{ MNP : "1:N (Cascade Delete)"
 M }o--|| AU : "0..1 : 1 (optional)"
 M }o--o{ M : "Family: MainMemberId"
 

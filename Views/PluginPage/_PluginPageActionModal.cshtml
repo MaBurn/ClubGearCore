@@ -2,24 +2,49 @@
 
 <div class="modal fade" id="pluginPageActionModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form class="modal-content" data-plugin-page-action-form>
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title h5 mb-1" data-plugin-page-action-modal-title>Aktion</h2>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-danger d-none" role="alert" data-plugin-page-action-summary></div>
+                <div class="row g-3" data-plugin-page-action-fields></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="submit" class="btn btn-primary" data-plugin-page-action-submit>Ausführen</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@* Confirmation of a PluginPageCommand.Confirmation (contract 1.20.0). Plugin text is set via textContent. *@
+<div class="modal fade" id="pluginPageConfirmModal" tabindex="-1" aria-hidden="true" aria-labelledby="pluginPageConfirmTitle">
+    <div class="modal-dialog">
         <div class="modal-content">
-            <form data-plugin-page-action-form>
-                <div class="modal-header">
-                    <div>
-                        <h2 class="modal-title h5 mb-1" data-plugin-page-action-modal-title>Aktion</h2>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="alert alert-danger d-none" role="alert" data-plugin-page-action-summary></div>
-                    <div class="row g-3" data-plugin-page-action-fields></div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
-                    <button type="submit" class="btn btn-primary" data-plugin-page-action-submit>Ausfuehren</button>
-                </div>
-            </form>
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="pluginPageConfirmTitle" data-plugin-page-confirm-title>Bestätigen</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-0 cg-plugin-confirm-message" data-plugin-page-confirm-message></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-plugin-page-confirm-cancel>Abbrechen</button>
+                <button type="button" class="btn btn-primary" data-plugin-page-confirm-ok>Ausführen</button>
+            </div>
         </div>
+    </div>
+</div>
+
+@* Result message of the last command, kept across the reload in sessionStorage. *@
+<div class="position-fixed bottom-0 end-0 p-3 cg-plugin-flash" role="status" aria-live="polite" data-plugin-page-flash>
+    <div class="alert alert-success alert-dismissible shadow-sm mb-0 d-none" data-plugin-page-flash-box>
+        <span data-plugin-page-flash-message></span>
+        <button type="button" class="btn-close" aria-label="Schließen" data-plugin-page-flash-close></button>
     </div>
 </div>
 
@@ -42,7 +67,16 @@
         const actionSummary = modalElement ? modalElement.querySelector('[data-plugin-page-action-summary]') : null;
         const actionTitle = modalElement ? modalElement.querySelector('[data-plugin-page-action-modal-title]') : null;
         const submitButton = modalElement ? modalElement.querySelector('[data-plugin-page-action-submit]') : null;
+        const confirmElement = document.getElementById('pluginPageConfirmModal');
+        const getConfirmInstance = () => confirmElement && typeof bootstrap !== 'undefined'
+            ? bootstrap.Modal.getOrCreateInstance(confirmElement)
+            : null;
+        const flashBox = document.querySelector('[data-plugin-page-flash-box]');
+        const flashMessage = document.querySelector('[data-plugin-page-flash-message]');
         const commandEndpoint = '/api/plugin/page-commands';
+        const uploadEndpoint = '/api/plugin/page-commands/upload';
+        const flashKey = 'cg.pluginPage.flash';
+        const defaultSuccessMessage = 'Aktion ausgeführt.';
         let activeButton = null;
 
         function escapeHtml(value) {
@@ -107,27 +141,28 @@
             }
         }
 
-        function clearModalErrors() {
-            if (actionSummary) {
-                actionSummary.textContent = '';
-                actionSummary.classList.add('d-none');
+        // Clears the summary and the field errors of one container (modal fields or an inline row).
+        function clearFieldErrors(container, summary) {
+            if (summary) {
+                summary.textContent = '';
+                summary.classList.add('d-none');
             }
 
-            if (!actionFields) {
+            if (!container) {
                 return;
             }
 
-            actionFields.querySelectorAll('[data-plugin-page-action-feedback]').forEach(feedback => {
+            container.querySelectorAll('[data-plugin-page-action-feedback]').forEach(feedback => {
                 feedback.textContent = '';
             });
 
-            actionFields.querySelectorAll('.is-invalid').forEach(control => {
+            container.querySelectorAll('.is-invalid').forEach(control => {
                 control.classList.remove('is-invalid');
             });
         }
 
-        function applyFieldErrors(fieldErrors) {
-            if (!actionFields) {
+        function applyFieldErrors(container, fieldErrors) {
+            if (!container) {
                 return;
             }
 
@@ -140,24 +175,59 @@
             });
 
             groupedErrors.forEach((messages, fieldKey) => {
-                const control = actionFields.querySelector(`[data-plugin-page-action-field="${selectorValue(fieldKey)}"]`);
+                // Keys ignore case: the " i" flag, because attribute values match case-sensitively.
+                const control = container.querySelector(`[data-plugin-page-action-field="${selectorValue(fieldKey)}" i]`);
                 if (!control) {
                     return;
                 }
 
                 control.classList.add('is-invalid');
-                const feedback = actionFields.querySelector(`[data-plugin-page-action-feedback="${selectorValue(fieldKey)}"]`);
+                const feedback = container.querySelector(`[data-plugin-page-action-feedback="${selectorValue(fieldKey)}" i]`);
                 if (feedback) {
                     feedback.textContent = messages.join(' ');
                 }
             });
         }
 
-        function renderField(field) {
+        // Preset for one field: the row's CommandArguments first (key match ignores case), then the
+        // schema's defaultValue. Secret, File and Member fields are never prefilled. UI convenience
+        // only: the server validates every argument again.
+        function presetValue(field, presets) {
+            if (field.inputType === 'Secret' || field.inputType === 'File' || field.inputType === 'Member') {
+                return '';
+            }
+
+            const key = Object.keys(presets).find(k => k === field.key)
+                ?? Object.keys(presets).find(k => k.toLowerCase() === String(field.key).toLowerCase());
+            const value = key !== undefined && presets[key] !== null && typeof presets[key] !== 'object'
+                ? presets[key]
+                : field.defaultValue;
+            return hasValue(value) ? String(value) : '';
+        }
+
+        // Appends the field to the container and sets its value as a DOM property, never as markup.
+        function renderField(container, field, value) {
+            container.insertAdjacentHTML('beforeend', fieldMarkup(field));
+            const control = container.querySelector(`[data-plugin-page-action-field="${selectorValue(field.key)}"]`);
+            if (!control || !hasValue(value) || field.inputType === 'Secret' || field.inputType === 'File') {
+                return;
+            }
+
+            if (field.inputType === 'Boolean') {
+                control.checked = String(value).toLowerCase() === 'true';
+                return;
+            }
+
+            control.value = value;
+        }
+
+        function fieldMarkup(field) {
             const wrapperClass = field.inputType === 'MultilineText' ? 'col-12' : 'col-12 col-md-6';
             const fieldId = `plugin-page-action-${escapeHtml(field.key)}`;
             const constraints = field.constraints || {};
             const requiredAttr = field.required ? ' required' : '';
+            // Contract 1.23.0: wwwroot/js/plugin-searchable-select.js enhances marked Select/Combo fields.
+            const searchableAttr = field.searchable ? ' data-plugin-searchable' : '';
             const placeholderAttr = hasValue(field.placeholder) ? ` placeholder="${escapeHtml(field.placeholder)}"` : '';
             const helpText = hasValue(field.helpText) ? `<div class="form-text">${escapeHtml(field.helpText)}</div>` : '';
             const label = `${escapeHtml(field.label)}${field.required ? ' <span class="text-danger">*</span>' : ''}`;
@@ -211,6 +281,44 @@
                     </div>`;
             }
 
+            if (field.inputType === 'File') {
+                // The host enforces count, size and type again; these attributes only guide the picker.
+                const fileOptions = field.file || {};
+                const multipleAttr = (fileOptions.maxFiles || 1) > 1 ? ' multiple' : '';
+                const acceptAttr = Array.isArray(fileOptions.allowedContentTypes) && fileOptions.allowedContentTypes.length > 0
+                    ? ` accept="${escapeHtml(fileOptions.allowedContentTypes.join(','))}"`
+                    : '';
+
+                return `
+                    <div class="col-12">
+                        <label class="form-label" for="${fieldId}">${label}</label>
+                        <input class="form-control" type="file" id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}${multipleAttr}${acceptAttr} />
+                        ${helpText}
+                        <div class="invalid-feedback" data-plugin-page-action-feedback="${escapeHtml(field.key)}"></div>
+                    </div>`;
+            }
+
+            if (field.inputType === 'Member') {
+                // CORE-56. The search box fills the select, which carries the member id
+                // (wwwroot/js/plugin-member-picker.js). The command comes from the opening button.
+                const statusId = `${fieldId}-status`;
+                const attr = name => escapeHtml(activeButton?.getAttribute(name));
+                return `
+                    <div class="${wrapperClass}">
+                        <label class="form-label" for="${fieldId}">${label}</label>
+                        <input class="form-control mb-1" type="search" autocomplete="off" placeholder="Name oder Mitgliedsnummer (mind. 3 Zeichen)"
+                               aria-label="${escapeHtml(field.label)} suchen" aria-controls="${fieldId}" aria-describedby="${statusId}"
+                               data-plugin-member-search data-module-id="${attr('data-module-id')}" data-page-key="${attr('data-page-key')}"
+                               data-command-key="${attr('data-command-key')}" data-field-key="${escapeHtml(field.key)}" />
+                        <select class="form-select" id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}>
+                            <option value="">Bitte suchen</option>
+                        </select>
+                        <div class="form-text" id="${statusId}" aria-live="polite"></div>
+                        ${helpText}
+                        <div class="invalid-feedback" data-plugin-page-action-feedback="${escapeHtml(field.key)}"></div>
+                    </div>`;
+            }
+
             if (field.inputType === 'Combo') {
                 const listId = `dl-${escapeHtml(field.key)}`;
                 const options = Array.isArray(field.options)
@@ -220,7 +328,7 @@
                 return `
                     <div class="${wrapperClass}">
                         <label class="form-label" for="${fieldId}">${label}</label>
-                        <input class="form-control" type="text" list="${escapeHtml(listId)}" id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}${placeholderAttr}${minLengthAttr}${maxLengthAttr}${regexAttr} />
+                        <input class="form-control" type="text" list="${escapeHtml(listId)}" id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}${placeholderAttr}${minLengthAttr}${maxLengthAttr}${regexAttr}${searchableAttr} />
                         <datalist id="${escapeHtml(listId)}">${options}</datalist>
                         ${helpText}
                         <div class="invalid-feedback" data-plugin-page-action-feedback="${escapeHtml(field.key)}"></div>
@@ -235,8 +343,8 @@
                 return `
                     <div class="${wrapperClass}">
                         <label class="form-label" for="${fieldId}">${label}</label>
-                        <select class="form-select" id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}>
-                            <option value="">Bitte waehlen</option>
+                        <select class="form-select" id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}${searchableAttr}>
+                            <option value="">Bitte wählen</option>
                             ${options}
                         </select>
                         ${helpText}
@@ -244,10 +352,12 @@
                     </div>`;
             }
 
+            const textType = field.inputType === 'Secret' ? 'password' : 'text';
+            const autocompleteAttr = field.inputType === 'Secret' ? ' autocomplete="new-password"' : '';
             return `
                 <div class="${wrapperClass}">
                     <label class="form-label" for="${fieldId}">${label}</label>
-                    <input class="form-control" type="text" id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}${placeholderAttr}${minLengthAttr}${maxLengthAttr}${regexAttr} />
+                    <input class="form-control" type="${textType}"${autocompleteAttr} id="${fieldId}" data-plugin-page-action-field="${escapeHtml(field.key)}"${requiredAttr}${placeholderAttr}${minLengthAttr}${maxLengthAttr}${regexAttr} />
                     ${helpText}
                     <div class="invalid-feedback" data-plugin-page-action-feedback="${escapeHtml(field.key)}"></div>
                 </div>`;
@@ -259,11 +369,121 @@
             }
 
             activeButton = button;
-            clearModalErrors();
-            actionFields.innerHTML = schema.map(renderField).join('');
+            clearFieldErrors(actionFields, actionSummary);
+            actionFields.replaceChildren();
+            const presets = parsePresetArguments(button);
+            schema.forEach(field => renderField(actionFields, field, presetValue(field, presets)));
             actionTitle.textContent = button.getAttribute('data-command-label') || 'Aktion';
-            submitButton.textContent = button.getAttribute('data-command-label') || 'Ausfuehren';
+            submitButton.textContent = button.getAttribute('data-command-label') || 'Ausführen';
             getModalInstance()?.show();
+        }
+
+        function basePayload(button) {
+            return {
+                moduleId: button.getAttribute('data-module-id'),
+                pageKey: button.getAttribute('data-page-key'),
+                commandKey: button.getAttribute('data-command-key'),
+                entityKey: button.getAttribute('data-entity-key') || null,
+                arguments: parsePresetArguments(button)
+            };
+        }
+
+        function showFailure(summary, message) {
+            if (summary) {
+                summary.textContent = message;
+                summary.classList.remove('d-none');
+            } else {
+                window.alert(message);
+            }
+        }
+
+        function showStatus(message) {
+            if (!flashBox || !flashMessage) {
+                return;
+            }
+
+            flashMessage.textContent = message;
+            flashBox.classList.remove('d-none');
+        }
+
+        // The one submit path of every page command (modal, row button, group dropdown entry, inline
+        // row). On success a file is downloaded without reload; otherwise the message survives the
+        // reload in sessionStorage. Plain text only: it is shown via textContent. groupKey marks an
+        // inline create command, so focus returns to that group's inline row after the reload.
+        async function submitCommand({ payload, files, container, summary, busyControl, groupKey, onSuccess }) {
+            if (busyControl) {
+                busyControl.disabled = true;
+            }
+
+            try {
+                const antiForgeryToken = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+                const hasFileField = Array.isArray(files);
+                let request;
+                if (hasFileField) {
+                    // Multipart only when the command takes files; the browser sets the boundary.
+                    const formData = new FormData();
+                    formData.append('payload', JSON.stringify(payload));
+                    files.forEach(({ key, file }) => formData.append(key, file, file.name));
+                    request = fetch(uploadEndpoint, {
+                        method: 'POST',
+                        headers: { 'RequestVerificationToken': antiForgeryToken },
+                        body: formData
+                    });
+                } else {
+                    request = fetch(commandEndpoint, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'RequestVerificationToken': antiForgeryToken
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                }
+
+                const response = await request;
+
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || result.success === false) {
+                    if (result.fieldErrors && result.fieldErrors.length > 0 && container) {
+                        applyFieldErrors(container, result.fieldErrors);
+                        showFailure(summary, result.message || 'Bitte prüfe die hervorgehobenen Felder.');
+                        return;
+                    }
+
+                    showFailure(summary, result.message || 'Aktion fehlgeschlagen.');
+                    return;
+                }
+
+                onSuccess?.();
+                const message = hasValue(result.message) ? String(result.message) : defaultSuccessMessage;
+
+                if (tryDownloadResultFile(result)) {
+                    showStatus(message);
+                    return;
+                }
+
+                try {
+                    window.sessionStorage.setItem(flashKey, JSON.stringify({
+                        path: window.location.pathname,
+                        message,
+                        focus: {
+                            groupKey: groupKey || null,
+                            commandKey: payload.commandKey,
+                            entityKey: payload.entityKey
+                        }
+                    }));
+                } catch {
+                    // Storage unavailable (private mode, quota): reload without the message.
+                }
+
+                window.location.reload();
+            } catch {
+                showFailure(summary, 'Aktion fehlgeschlagen.');
+            } finally {
+                if (busyControl) {
+                    busyControl.disabled = false;
+                }
+            }
         }
 
         async function submitSchemaAction(event) {
@@ -278,20 +498,22 @@
                 return;
             }
 
-            clearModalErrors();
+            clearFieldErrors(actionFields, actionSummary);
 
             const schema = JSON.parse(activeButton.getAttribute('data-command-schema') || '[]');
-            const payload = {
-                moduleId: activeButton.getAttribute('data-module-id'),
-                pageKey: activeButton.getAttribute('data-page-key'),
-                commandKey: activeButton.getAttribute('data-command-key'),
-                entityKey: activeButton.getAttribute('data-entity-key') || null,
-                arguments: parsePresetArguments(activeButton)
-            };
+            const payload = basePayload(activeButton);
+
+            const files = [];
+            const hasFileField = schema.some(field => field.inputType === 'File');
 
             schema.forEach(field => {
                 const control = actionFields.querySelector(`[data-plugin-page-action-field="${selectorValue(field.key)}"]`);
                 if (!control) {
+                    return;
+                }
+
+                if (field.inputType === 'File') {
+                    Array.from(control.files || []).forEach(file => files.push({ key: field.key, file }));
                     return;
                 }
 
@@ -303,62 +525,65 @@
                 payload.arguments[field.key] = control.value;
             });
 
-            submitButton.disabled = true;
-
-            try {
-                const antiForgeryToken = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-                const response = await fetch(commandEndpoint, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'RequestVerificationToken': antiForgeryToken
-                    },
-                    body: JSON.stringify(payload)
-                });
-
-                const result = await response.json().catch(() => ({}));
-                if (!response.ok || result.success === false) {
-                    if (result.fieldErrors && result.fieldErrors.length > 0) {
-                        applyFieldErrors(result.fieldErrors);
-                        if (actionSummary) {
-                            actionSummary.textContent = result.message || 'Bitte pruefe die hervorgehobenen Felder.';
-                            actionSummary.classList.remove('d-none');
-                        }
-                        return;
-                    }
-
-                    if (actionSummary) {
-                        actionSummary.textContent = result.message || 'Aktion fehlgeschlagen.';
-                        actionSummary.classList.remove('d-none');
-                    } else {
-                        window.alert(result.message || 'Aktion fehlgeschlagen.');
-                    }
-
-                    return;
-                }
-
-                getModalInstance()?.hide();
-
-                if (tryDownloadResultFile(result)) {
-                    return;
-                }
-
-                window.location.reload();
-            } catch {
-                if (actionSummary) {
-                    actionSummary.textContent = 'Aktion fehlgeschlagen.';
-                    actionSummary.classList.remove('d-none');
-                } else {
-                    window.alert('Aktion fehlgeschlagen.');
-                }
-            } finally {
-                submitButton.disabled = false;
-            }
+            await submitCommand({
+                payload,
+                files: hasFileField ? files : null,
+                container: actionFields,
+                summary: actionSummary,
+                busyControl: submitButton,
+                groupKey: activeButton.getAttribute('data-group-key'),
+                onSuccess: () => getModalInstance()?.hide()
+            });
         }
 
-        document.addEventListener('click', event => {
+        // Resolves true when the command has no confirmation or the user confirmed it. The promise
+        // settles on hidden.bs.modal, so a following form modal opens after this one is gone.
+        function confirmCommand(button) {
+            const message = button.getAttribute('data-command-confirm');
+            const instance = getConfirmInstance();
+            if (!hasValue(message) || !instance) {
+                return Promise.resolve(true);
+            }
+
+            const label = button.getAttribute('data-command-label') || 'Ausführen';
+            const okButton = confirmElement.querySelector('[data-plugin-page-confirm-ok]');
+            confirmElement.querySelector('[data-plugin-page-confirm-title]').textContent =
+                button.getAttribute('data-command-confirm-title') || label;
+            confirmElement.querySelector('[data-plugin-page-confirm-message]').textContent = message;
+            okButton.textContent = button.getAttribute('data-command-confirm-label') || label;
+            const destructive = button.getAttribute('data-command-destructive') === 'true';
+            okButton.classList.toggle('btn-danger', destructive);
+            okButton.classList.toggle('btn-primary', !destructive);
+
+            return new Promise(resolve => {
+                let confirmed = false;
+                const onOk = () => {
+                    confirmed = true;
+                    instance.hide();
+                };
+                okButton.addEventListener('click', onOk);
+                confirmElement.addEventListener('hidden.bs.modal', () => {
+                    okButton.removeEventListener('click', onOk);
+                    resolve(confirmed);
+                }, { once: true });
+                instance.show();
+            });
+        }
+
+        if (confirmElement) {
+            // Safe default: the cancel button, not the confirm button, takes focus.
+            confirmElement.addEventListener('shown.bs.modal', () => {
+                confirmElement.querySelector('[data-plugin-page-confirm-cancel]')?.focus();
+            });
+        }
+
+        document.addEventListener('click', async event => {
             const button = event.target.closest('[data-plugin-page-action]');
-            if (!button) {
+            if (!button || button.disabled) {
+                return;
+            }
+
+            if (!(await confirmCommand(button))) {
                 return;
             }
 
@@ -368,47 +593,93 @@
                 return;
             }
 
-            const confirmMessage = button.getAttribute('data-command-confirm');
-            if (confirmMessage && !window.confirm(confirmMessage)) {
+            await submitCommand({
+                payload: basePayload(button),
+                files: null,
+                container: null,
+                summary: null,
+                busyControl: button,
+                groupKey: button.getAttribute('data-group-key')
+            });
+        });
+
+        // Inline create rows (contract 1.20.0). The group's hidden form owns the cell controls through
+        // their form attribute, so Enter submits and required is checked natively. Same submit path
+        // as the modal: the row is the container for per-cell errors, and input stays on failure.
+        // entityKey comes from the form, which carries it only when the command RequiresEntityKey.
+        document.addEventListener('submit', async event => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-plugin-page-inline-form')) {
                 return;
             }
 
-            const payload = {
-                moduleId: button.getAttribute('data-module-id'),
-                pageKey: button.getAttribute('data-page-key'),
-                commandKey: button.getAttribute('data-command-key'),
-                entityKey: button.getAttribute('data-entity-key') || null,
-                arguments: parsePresetArguments(button)
-            };
+            event.preventDefault();
+            const row = document.getElementById(`${form.id}-row`);
+            if (!row || !(await confirmCommand(form))) {
+                return;
+            }
 
-            button.disabled = true;
+            const summary = row.querySelector('[data-plugin-page-inline-summary]');
+            clearFieldErrors(row, summary);
+            const payload = basePayload(form);
+            row.querySelectorAll('[data-plugin-page-action-field]').forEach(control => {
+                payload.arguments[control.getAttribute('data-plugin-page-action-field')] = control.type === 'checkbox'
+                    ? (control.checked ? 'true' : 'false')
+                    : control.value;
+            });
 
-            const antiForgeryToken = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-            fetch(commandEndpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'RequestVerificationToken': antiForgeryToken
-                },
-                body: JSON.stringify(payload)
-            })
-                .then(response => response.json().catch(() => ({})).then(result => ({ response, result })))
-                .then(({ response, result }) => {
-                    if (!response.ok || result.success === false) {
-                        window.alert(result.message || 'Aktion fehlgeschlagen.');
-                        return;
-                    }
+            await submitCommand({
+                payload,
+                files: null,
+                container: row,
+                summary,
+                busyControl: row.querySelector('[data-plugin-page-inline-submit]'),
+                groupKey: form.getAttribute('data-group-key'),
+                onSuccess: () => {
+                    // The row resets to its presets (also before the reload, so no browser restores it).
+                    form.reset();
+                    clearFieldErrors(row, summary);
+                }
+            });
+        });
 
-                    if (tryDownloadResultFile(result)) {
-                        return;
-                    }
+        // Show the message a command left before the reload, once, on the page that ran it.
+        (() => {
+            let flash = null;
+            try {
+                const raw = window.sessionStorage.getItem(flashKey);
+                window.sessionStorage.removeItem(flashKey);
+                flash = raw ? JSON.parse(raw) : null;
+            } catch {
+                flash = null;
+            }
 
-                    window.location.reload();
-                })
-                .catch(() => window.alert('Aktion fehlgeschlagen.'))
-                .finally(() => {
-                    button.disabled = false;
-                });
+            if (!flash || flash.path !== window.location.pathname) {
+                return;
+            }
+
+            showStatus(hasValue(flash.message) ? String(flash.message) : defaultSuccessMessage);
+
+            const focus = flash.focus || {};
+            if (hasValue(focus.groupKey) && hasValue(focus.commandKey)) {
+                // An inline create command: the first control of that group's inline row, or its
+                // fallback button.
+                const target = document.querySelector(
+                    `[data-group-key="${selectorValue(focus.groupKey)}"][data-command-key="${selectorValue(focus.commandKey)}"]`);
+                const firstControl = target instanceof HTMLFormElement
+                    ? Array.from(target.elements).find(control => !control.disabled)
+                    : target;
+                firstControl?.focus();
+            } else if (hasValue(focus.commandKey)) {
+                const entitySelector = hasValue(focus.entityKey)
+                    ? `[data-entity-key="${selectorValue(focus.entityKey)}"]`
+                    : ':not([data-entity-key])';
+                document.querySelector(`[data-plugin-page-action][data-command-key="${selectorValue(focus.commandKey)}"]${entitySelector}`)?.focus();
+            }
+        })();
+
+        document.querySelector('[data-plugin-page-flash-close]')?.addEventListener('click', () => {
+            flashBox?.classList.add('d-none');
         });
 
         if (actionForm) {

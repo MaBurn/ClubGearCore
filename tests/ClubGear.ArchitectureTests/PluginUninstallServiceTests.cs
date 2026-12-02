@@ -1,6 +1,11 @@
 using ClubGear.Data;
 using ClubGear.Models;
+using ClubGear.Plugin.Contracts;
 using ClubGear.Services.Abstractions;
+using ClubGear.Services.Core;
+using ClubGear.Services.Plugins.Installation;
+using ClubGear.Services.Plugins.Persistence;
+using ClubGear.Services.Plugins.Runtime;
 using ClubGear.Services.Plugins.Uninstall;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -344,6 +349,8 @@ public sealed class PluginUninstallServiceTests
             lifecycleService,
             packageStore,
             failCtx,
+            new NoFileStorage(),
+            new FileStorageServiceTests.RecordingAudit(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginUninstallService>.Instance);
 
         // Act: the save will throw inside the transaction
@@ -369,6 +376,238 @@ public sealed class PluginUninstallServiceTests
         await connection.DisposeAsync();
     }
 
+    // ── CORE-02 — stored files across the plugin lifecycle ───────────────────
+
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+    [Fact]
+    public async Task Deactivate_KeepsStoredFileRowsAndBytes()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.files");
+        var reference = await fixture.StoreFileAsync("plugin.files");
+        var registry = new PluginRegistry();
+        var lifecycle = new PluginLifecycleService(
+            fixture.StatusStore,
+            registry,
+            new PluginEndpointRegistrar(new NoOpRuntimeAdapter(), registry),
+            new PluginLoader(fixture.PackageStore, NullLogger<PluginLoader>.Instance),
+            new PluginMigrationRunner(fixture.DbContext, new PluginSchemaNamePolicy(), NullLogger<PluginMigrationRunner>.Instance),
+            new NoOpJobRunner(),
+            NullLogger<PluginLifecycleService>.Instance);
+
+        var result = await lifecycle.DeactivateAsync("plugin.files");
+
+        // Delivery while inactive answers 404: PluginPageServiceTests.OpenFileAsync_DeniesAsNotFound_WhenTheOwningPluginIsInactive.
+        Assert.True(result.Success);
+        Assert.NotNull(await fixture.Files.FindAsync(reference));
+        Assert.True(File.Exists(fixture.BytesPath(reference)));
+    }
+
+    // CORE-64: disabling is not uninstalling; a role's grant of a plugin key must outlive it.
+    [Fact]
+    public async Task Deactivate_KeepsRolePermissionGrantsOfPluginKeys()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.grants");
+        var record = fixture.StatusStore.GetByKey("plugin.grants")!;
+        record.IsActive = true;
+        record.PermissionsJson = "[\"plugin.grants.view\"]";
+        await fixture.StatusStore.UpsertAsync(record);
+        fixture.DbContext.Permissions.Add(new AppPermission { Key = "plugin.grants.view", Description = "View", Category = "General" });
+        fixture.DbContext.RolePermissions.Add(new AppRolePermission { RoleName = "member", PermissionKey = "plugin.grants.view" });
+        await fixture.DbContext.SaveChangesAsync();
+        var registry = new PluginRegistry();
+        var lifecycle = new PluginLifecycleService(
+            fixture.StatusStore,
+            registry,
+            new PluginEndpointRegistrar(new NoOpRuntimeAdapter(), registry),
+            new PluginLoader(fixture.PackageStore, NullLogger<PluginLoader>.Instance),
+            new PluginMigrationRunner(fixture.DbContext, new PluginSchemaNamePolicy(), NullLogger<PluginMigrationRunner>.Instance),
+            new NoOpJobRunner(),
+            NullLogger<PluginLifecycleService>.Instance);
+
+        var result = await lifecycle.DeactivateAsync("plugin.grants");
+
+        Assert.True(result.Success);
+        Assert.False(fixture.StatusStore.GetByKey("plugin.grants")!.IsActive);
+        Assert.True(await fixture.DbContext.Permissions.AnyAsync(p => p.Key == "plugin.grants.view"));
+        Assert.True(await fixture.DbContext.RolePermissions
+            .AnyAsync(rp => rp.RoleName == "member" && rp.PermissionKey == "plugin.grants.view"));
+    }
+
+    [Fact]
+    public async Task UninstallAsync_WithoutRemoveData_KeepsStoredFileRowsAndBytes_AndWritesNoDataDeletedEntry()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.files");
+        var reference = await fixture.StoreFileAsync("plugin.files");
+
+        var result = await fixture.Sut.UninstallAsync("plugin.files", removeData: false, actor: "admin");
+
+        Assert.True(result.Success);
+        Assert.NotNull(await fixture.Files.FindAsync(reference));
+        Assert.True(File.Exists(fixture.BytesPath(reference)));
+        Assert.DoesNotContain(fixture.Audit.Records, r => r.Action == "plugin.data.deleted");
+    }
+
+    [Fact]
+    public async Task UninstallAsync_WithRemoveData_DeletesTheModulesFiles_AndAuditsPluginDataDeleted()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.files");
+        var own = await fixture.StoreFileAsync("plugin.files");
+        var foreign = await fixture.StoreFileAsync("plugin.other");
+        await fixture.DbContext.Database.ExecuteSqlRawAsync("CREATE TABLE \"pf_notes\" (Id INTEGER PRIMARY KEY)");
+        fixture.DbContext.PluginMigrationStates.Add(new PluginMigrationState { PluginKey = "plugin.files", MigrationId = "m001", TablePrefix = "pf_" });
+        await fixture.DbContext.SaveChangesAsync();
+
+        var result = await fixture.Sut.UninstallAsync("plugin.files", removeData: true, actor: "admin");
+
+        Assert.True(result.Success);
+        Assert.Null(await fixture.Files.FindAsync(own));
+        Assert.False(File.Exists(fixture.BytesPath(own)));
+        Assert.NotNull(await fixture.Files.FindAsync(foreign));
+        Assert.True(File.Exists(fixture.BytesPath(foreign)));
+
+        var audit = Assert.Single(fixture.Audit.Records, r => r.Action == "plugin.data.deleted");
+        Assert.Equal(("admin", "PluginAdmin", "Plugin", "plugin.files"), (audit.Actor, audit.Source, audit.TargetType, audit.TargetId));
+        Assert.Equal(
+            """{"tablesDropped":1,"notificationPreferencesDeleted":0,"columnPreferencesDeleted":0,"filesDeleted":1,"fileDeletionsFailed":0}""",
+            System.Text.Json.JsonSerializer.Serialize(audit.Metadata));
+    }
+
+    // ── CORE-04 (K-02) — notification preferences follow the data, not the lifecycle ────────────
+
+    [Fact]
+    public async Task UninstallAsync_WithRemoveData_DeletesOnlyThePluginsPreferences_AndAuditsTheCount()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.notes");
+        var memberId = await fixture.SeedPreferencesAndInboxAsync("plugin.notes");
+
+        var result = await fixture.Sut.UninstallAsync("plugin.notes", removeData: true, actor: "admin");
+
+        Assert.True(result.Success);
+        Assert.Equal(
+            [(MemberNotificationPreference.Any, MemberNotificationPreference.Any), ("plugin.other", "reminder")],
+            fixture.Preferences(memberId));
+        Assert.Equal(1, await fixture.DbContext.Messages.CountAsync());
+        Assert.Equal(1, await fixture.DbContext.NotificationRecords.CountAsync(r => r.SourceModuleId == "plugin.notes"));
+
+        var audit = Assert.Single(fixture.Audit.Records, r => r.Action == "plugin.data.deleted");
+        Assert.Contains("\"notificationPreferencesDeleted\":2", System.Text.Json.JsonSerializer.Serialize(audit.Metadata));
+    }
+
+    [Fact]
+    public async Task UninstallAsync_WithoutRemoveData_KeepsThePluginsPreferences()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.notes");
+        var memberId = await fixture.SeedPreferencesAndInboxAsync("plugin.notes");
+
+        var result = await fixture.Sut.UninstallAsync("plugin.notes", removeData: false, actor: "admin");
+
+        Assert.True(result.Success);
+        Assert.Equal(4, fixture.Preferences(memberId).Count);
+        Assert.Equal(1, await fixture.DbContext.Messages.CountAsync());
+        Assert.Equal(1, await fixture.DbContext.NotificationRecords.CountAsync());
+    }
+
+    [Fact]
+    public async Task Deactivate_KeepsThePluginsPreferences()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.notes");
+        var memberId = await fixture.SeedPreferencesAndInboxAsync("plugin.notes");
+        await fixture.SeedColumnPreferencesAsync("plugin.notes");
+        var registry = new PluginRegistry();
+        var lifecycle = new PluginLifecycleService(
+            fixture.StatusStore,
+            registry,
+            new PluginEndpointRegistrar(new NoOpRuntimeAdapter(), registry),
+            new PluginLoader(fixture.PackageStore, NullLogger<PluginLoader>.Instance),
+            new PluginMigrationRunner(fixture.DbContext, new PluginSchemaNamePolicy(), NullLogger<PluginMigrationRunner>.Instance),
+            new NoOpJobRunner(),
+            NullLogger<PluginLifecycleService>.Instance);
+
+        var result = await lifecycle.DeactivateAsync("plugin.notes");
+
+        Assert.True(result.Success);
+        Assert.Equal(4, fixture.Preferences(memberId).Count);
+        Assert.Equal(3, fixture.ColumnPreferenceModules().Count);
+    }
+
+    // ── CORE-40 — column preferences follow the data, not the lifecycle ───────────────────────
+
+    [Fact]
+    public async Task UninstallAsync_WithRemoveData_DeletesOnlyThePluginsColumnPreferences_AndAuditsTheCount()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.notes");
+        await fixture.SeedColumnPreferencesAsync("plugin.notes");
+
+        var result = await fixture.Sut.UninstallAsync("plugin.notes", removeData: true, actor: "admin");
+
+        Assert.True(result.Success);
+        Assert.Equal(["plugin.other"], fixture.ColumnPreferenceModules());
+        var audit = Assert.Single(fixture.Audit.Records, r => r.Action == "plugin.data.deleted");
+        Assert.Contains("\"columnPreferencesDeleted\":2", System.Text.Json.JsonSerializer.Serialize(audit.Metadata));
+    }
+
+    [Fact]
+    public async Task UninstallAsync_WithoutRemoveData_KeepsThePluginsColumnPreferences()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.notes");
+        await fixture.SeedColumnPreferencesAsync("plugin.notes");
+
+        var result = await fixture.Sut.UninstallAsync("plugin.notes", removeData: false, actor: "admin");
+
+        Assert.True(result.Success);
+        Assert.Equal(["plugin.notes", "plugin.notes", "plugin.other"], fixture.ColumnPreferenceModules());
+        Assert.DoesNotContain(fixture.Audit.Records, r => r.Action == "plugin.data.deleted");
+    }
+
+    [Fact]
+    public async Task UninstallAsync_WhenColumnPreferenceDeletionFails_StillWritesTheAuditEntry()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        await fixture.SeedInactivePluginAsync("plugin.notes");
+        await fixture.SeedPreferencesAndInboxAsync("plugin.notes");
+        await fixture.DbContext.Database.ExecuteSqlRawAsync("DROP TABLE \"PluginPageColumnPreferences\"");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => fixture.Sut.UninstallAsync("plugin.notes", removeData: true, actor: "admin"));
+
+        var audit = Assert.Single(fixture.Audit.Records, r => r.Action == "plugin.data.deleted");
+        var metadata = System.Text.Json.JsonSerializer.Serialize(audit.Metadata);
+        Assert.Contains("\"notificationPreferencesDeleted\":2", metadata);
+        Assert.Contains("\"columnPreferencesDeleted\":null", metadata);
+    }
+
+    private sealed class NoOpRuntimeAdapter : IPluginRuntimeAdapter
+    {
+        public IPluginRuntimeBridge CreateBridge(IPluginModule pluginModule, System.Security.Claims.ClaimsPrincipal user)
+            => throw new NotSupportedException();
+
+        public Task<TResult> InvokeAsync<TResult>(IPluginModule pluginModule, System.Security.Claims.ClaimsPrincipal user, Func<IPluginRuntimeBridge, CancellationToken, Task<TResult>> capability, string? requiredPermissionKey = null, Delegate? isolatedDelegate = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task RunAsync(IPluginModule pluginModule, System.Security.Claims.ClaimsPrincipal user, Func<IPluginRuntimeBridge, CancellationToken, Task> capability, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public void EnsureIsolated(Delegate pluginDelegate) { }
+    }
+
+    private sealed class NoOpJobRunner : IPluginBackgroundJobRunner
+    {
+        public Task StartJobsForModuleAsync(string moduleId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task StopJobsForModuleAsync(string moduleId) => Task.CompletedTask;
+
+        public IReadOnlyList<PluginJobStatus> GetJobStatuses(string moduleId) => Array.Empty<PluginJobStatus>();
+    }
+
     // ── Fixture ───────────────────────────────────────────────────────────────
 
     private static async Task<Fixture> CreateFixtureAsync()
@@ -386,15 +625,21 @@ public sealed class PluginUninstallServiceTests
         var realStatusStore = new TrackingPluginStatusStore(dbContext);
         var lifecycleService = new TrackingPluginLifecycleService();
         var packageStore = new TrackingPluginPackageStore();
+        var fileRoot = Path.Combine(Path.GetTempPath(), "clubgear-uninstall-files-" + Guid.NewGuid().ToString("N"));
+        var providers = new FileStorageServiceTests.StubProviderRegistry();
+        var audit = new FileStorageServiceTests.RecordingAudit();
+        var files = new FileStorageService(dbContext, new LocalFileStorageBackend(fileRoot), providers, providers, audit, NullLogger<FileStorageService>.Instance);
 
         var sut = new PluginUninstallService(
             realStatusStore,
             lifecycleService,
             packageStore,
             dbContext,
+            files,
+            audit,
             NullLogger<PluginUninstallService>.Instance);
 
-        return new Fixture(connection, dbContext, realStatusStore, lifecycleService, packageStore, sut);
+        return new Fixture(connection, dbContext, realStatusStore, lifecycleService, packageStore, sut, files, audit, fileRoot);
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -405,8 +650,14 @@ public sealed class PluginUninstallServiceTests
             TrackingPluginStatusStore statusStore,
             TrackingPluginLifecycleService lifecycleService,
             TrackingPluginPackageStore packageStore,
-            PluginUninstallService sut)
+            PluginUninstallService sut,
+            FileStorageService files,
+            FileStorageServiceTests.RecordingAudit audit,
+            string fileRoot)
         {
+            Files = files;
+            Audit = audit;
+            FileRoot = fileRoot;
             Connection = connection;
             DbContext = dbContext;
             StatusStore = statusStore;
@@ -421,11 +672,84 @@ public sealed class PluginUninstallServiceTests
         public TrackingPluginLifecycleService LifecycleService { get; }
         public TrackingPluginPackageStore PackageStore { get; }
         public PluginUninstallService Sut { get; }
+        public FileStorageService Files { get; }
+        public FileStorageServiceTests.RecordingAudit Audit { get; }
+        public string FileRoot { get; }
+
+        public string BytesPath(string reference) => Path.Combine(FileRoot, reference[..2], reference);
+
+        /// <summary>Two rows for <paramref name="moduleId"/>, the baseline, one foreign row, one inbox message and its record.</summary>
+        public async Task<int> SeedPreferencesAndInboxAsync(string moduleId)
+        {
+            var member = new Member { MemberNumber = "M-1", FirstName = "Anna", LastName = "Beispiel", IsActive = true, JoinedAt = DateTime.UtcNow };
+            DbContext.Members.Add(member);
+            var thread = new MessageThread { Subject = "Hinweis", SourceModuleId = moduleId };
+            DbContext.MessageThreads.Add(thread);
+            await DbContext.SaveChangesAsync();
+            DbContext.MemberNotificationPreferences.AddRange(
+                new MemberNotificationPreference { MemberId = member.Id, SourceModuleId = moduleId, Kind = "due", Channel = "email", Enabled = true },
+                new MemberNotificationPreference { MemberId = member.Id, SourceModuleId = moduleId, Kind = "overdue", Channel = "email" },
+                new MemberNotificationPreference { MemberId = member.Id, SourceModuleId = MemberNotificationPreference.Any, Kind = MemberNotificationPreference.Any, Channel = "email" },
+                new MemberNotificationPreference { MemberId = member.Id, SourceModuleId = "plugin.other", Kind = "reminder", Channel = "email", Enabled = true });
+            DbContext.Messages.Add(new Message { ThreadId = thread.Id, Body = "Text" });
+            DbContext.NotificationRecords.Add(new NotificationRecord { Channel = "inapp", MemberId = member.Id, SourceModuleId = moduleId, DeliveryId = "d-1" });
+            await DbContext.SaveChangesAsync();
+            DbContext.ChangeTracker.Clear();
+            return member.Id;
+        }
+
+        /// <summary>Two users' rows for <paramref name="moduleId"/> and one foreign row.</summary>
+        public async Task SeedColumnPreferencesAsync(string moduleId)
+        {
+            DbContext.PluginPageColumnPreferences.AddRange(
+                new PluginPageColumnPreference { UserId = "u1", ModuleId = moduleId, PageKey = "list", ColumnOrderJson = "[\"Id\"]" },
+                new PluginPageColumnPreference { UserId = "u2", ModuleId = moduleId, PageKey = "list" },
+                new PluginPageColumnPreference { UserId = "u1", ModuleId = "plugin.other", PageKey = "list" });
+            await DbContext.SaveChangesAsync();
+            DbContext.ChangeTracker.Clear();
+        }
+
+        public List<string> ColumnPreferenceModules()
+            => DbContext.PluginPageColumnPreferences.AsNoTracking().Select(p => p.ModuleId).OrderBy(m => m).ToList();
+
+        public List<(string SourceModuleId, string Kind)> Preferences(int memberId)
+            => DbContext.MemberNotificationPreferences.AsNoTracking()
+                .Where(p => p.MemberId == memberId)
+                .OrderBy(p => p.SourceModuleId).ThenBy(p => p.Kind)
+                .AsEnumerable()
+                .Select(p => (p.SourceModuleId, p.Kind))
+                .ToList();
+
+        public async Task<string> StoreFileAsync(string moduleId)
+            => (await Files.StoreAsync(moduleId, "page", "bild.png", new MemoryStream(Png))).File!.Reference;
+
+        public Task SeedInactivePluginAsync(string moduleId)
+            => StatusStore.UpsertAsync(new PluginStatusRecord
+            {
+                Key = moduleId,
+                DisplayName = moduleId,
+                Version = "1.0.0",
+                Author = "Tests",
+                License = "MIT",
+                EntryPoint = "Plugin.Files",
+                RequiredCoreVersion = ">=1.17.0",
+                InstallSource = "zip",
+                PackageHash = "FFFFFF",
+                PackagePath = $"/tmp/{moduleId}.zip",
+                IsActive = false,
+                Category = "General",
+                PermissionsJson = "[]",
+                ExtensionPointsJson = "[]"
+            });
 
         public async ValueTask DisposeAsync()
         {
             await DbContext.DisposeAsync();
             await Connection.DisposeAsync();
+            if (Directory.Exists(FileRoot))
+            {
+                Directory.Delete(FileRoot, recursive: true);
+            }
         }
     }
 
@@ -489,6 +813,30 @@ public sealed class PluginUninstallServiceTests
             DeleteCalls.Add(pluginKey);
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>The rollback test never reaches file deletion (removeData is false).</summary>
+    private sealed class NoFileStorage : IFileStorageService
+    {
+        public Task<FileStoreResult> StoreAsync(string ownerModuleId, string pageKey, string clientFileName, Stream content,
+            FileStoreRules? rules = null, string? uploaderUserId = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<StoredFile?> FindAsync(string reference, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<string, PluginFileReference>> GetDisplayInfoAsync(
+            string ownerModuleId, IReadOnlyCollection<string> references, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(StoredFile file, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> DeleteAsync(string ownerModuleId, string reference, string? actor, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<FileBulkDeleteResult> DeleteAllForModuleAsync(string ownerModuleId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     /// <summary>ApplicationDbContext that always throws on SaveChangesAsync to simulate a DB failure.</summary>

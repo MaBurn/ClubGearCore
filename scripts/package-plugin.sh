@@ -40,17 +40,33 @@ build_dir="$plugin_dir/bin/Release/net8.0"
 package_name="$(basename "$plugin_dir")-$version"
 package_path="$dist_dir/$package_name.zip"
 
-dotnet build "$project_file" -c Release
+# CopyLocalLockFileAssemblies puts NuGet dependencies into the build output; a class
+# library leaves them out by default, and the package would then miss them at runtime.
+dotnet build "$project_file" -c Release -p:CopyLocalLockFileAssemblies=true
 
 mkdir -p "$package_dir" "$dist_dir" "$signing_dir"
 rm -f "$package_dir"/*
 cp "$manifest_path" "$package_dir/plugin.json"
 cp "$build_dir/$dll_name" "$package_dir/$dll_name"
 
+# Dependencies ship next to the plugin; the plugin's load context resolves every DLL in the
+# package. The contracts assembly stays out: the host provides it, and a private copy would
+# break type identity.
+# ponytail: top-level DLLs only; native libraries under runtimes/ are not packaged yet.
+package_files=(plugin.json "$dll_name")
+for dependency in "$build_dir"/*.dll; do
+  dependency_name="$(basename "$dependency")"
+  if [[ "$dependency_name" == "$dll_name" || "$dependency_name" == "ClubGear.Plugin.Contracts.dll" ]]; then
+    continue
+  fi
+  cp "$dependency" "$package_dir/$dependency_name"
+  package_files+=("$dependency_name")
+done
+
 rm -f "$package_path"
 (
   cd "$package_dir"
-  zip -q "$package_path" plugin.json "$dll_name"
+  zip -q "$package_path" "${package_files[@]}"
 )
 
 if [[ ! -f "$private_key" && -f "$legacy_private_key" ]]; then

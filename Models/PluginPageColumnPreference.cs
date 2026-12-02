@@ -29,5 +29,13 @@ public class PluginPageColumnPreference
     /// <summary>JSON array of column keys (<see cref="ClubGear.Plugin.Contracts.PluginPageColumn.Key"/>) the user hid.</summary>
     public string HiddenColumnsJson { get; set; } = "[]";
 
+    /// <summary>
+    /// Contract 1.20.0. JSON array of every column key in the user's order at the last save, or
+    /// <c>null</c> for a preference saved before 1.20.0. A key listed here is "known": its
+    /// visibility follows <see cref="HiddenColumnsJson"/> alone, not the column's
+    /// <see cref="ClubGear.Plugin.Contracts.PluginPageColumn.DefaultVisible"/>.
+    /// </summary>
+    public string? ColumnOrderJson { get; set; }
+
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }

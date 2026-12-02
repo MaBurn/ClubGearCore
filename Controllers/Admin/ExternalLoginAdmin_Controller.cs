@@ -96,7 +96,7 @@ public sealed class ExternalLoginAdminController : Controller
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(provider))
-            return BadRequest(new { success = false, message = "provider parameter is required." });
+            return BadRequest(new { success = false, message = "Kein Provider angegeben." });
 
         var result = await _configService.TestConnectionAsync(provider, cancellationToken);
 

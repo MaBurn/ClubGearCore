@@ -99,7 +99,7 @@ internal sealed class ExternalLoginConfigService : IExternalLoginConfigService
         {
             return new PluginExternalLoginTestResult(
                 Success: false,
-                Message: $"No identity-provider plugin found for key '{providerKey}'.");
+                Message: $"Kein Identity-Provider-Plugin mit dem Schlüssel '{providerKey}' gefunden.");
         }
 
         await using var lease = RentProvider(runtime, contribution);
@@ -109,7 +109,7 @@ internal sealed class ExternalLoginConfigService : IExternalLoginConfigService
         {
             return new PluginExternalLoginTestResult(
                 Success: false,
-                Message: $"Could not instantiate provider type '{contribution.ProviderType}': {lease.Error}");
+                Message: $"Der Provider-Typ '{contribution.ProviderType}' konnte nicht erzeugt werden: {lease.Error}");
         }
 
         string pluginProviderKey;
@@ -124,15 +124,15 @@ internal sealed class ExternalLoginConfigService : IExternalLoginConfigService
                 contribution.ProviderType);
             return new PluginExternalLoginTestResult(
                 Success: false,
-                Message: $"Could not inspect provider type '{contribution.ProviderType}'.");
+                Message: $"Der Provider-Typ '{contribution.ProviderType}' konnte nicht geprüft werden.");
         }
 
         if (!string.Equals(pluginProviderKey, contribution.ProviderKey, StringComparison.OrdinalIgnoreCase))
         {
             return new PluginExternalLoginTestResult(
                 Success: false,
-                Message: $"Provider type '{contribution.ProviderType}' declares key " +
-                         $"'{pluginProviderKey}' instead of '{contribution.ProviderKey}'.");
+                Message: $"Der Provider-Typ '{contribution.ProviderType}' meldet den Schlüssel " +
+                         $"'{pluginProviderKey}' statt '{contribution.ProviderKey}'.");
         }
 
         var config = await GetConfigAsync(providerKey, ct);
@@ -141,7 +141,7 @@ internal sealed class ExternalLoginConfigService : IExternalLoginConfigService
             return await plugin.TestConnectionAsync(config, ct)
                 ?? new PluginExternalLoginTestResult(
                     Success: false,
-                    Message: "The identity-provider connection test returned no result.");
+                    Message: "Der Verbindungstest des Identity Providers hat kein Ergebnis geliefert.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -153,7 +153,7 @@ internal sealed class ExternalLoginConfigService : IExternalLoginConfigService
                 "Identity-provider connection test failed for '{ProviderKey}'.", providerKey);
             return new PluginExternalLoginTestResult(
                 Success: false,
-                Message: "The identity-provider connection test failed.");
+                Message: "Der Verbindungstest des Identity Providers ist fehlgeschlagen.");
         }
     }
 

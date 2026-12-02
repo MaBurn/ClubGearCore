@@ -68,6 +68,7 @@ public sealed class DbPluginStatusStore : IPluginStatusStore
         existing.LastError = record.LastError;
         existing.PermissionsJson = record.PermissionsJson;
         existing.ExtensionPointsJson = record.ExtensionPointsJson;
+        existing.NotificationKindsJson = record.NotificationKindsJson;
         existing.InstalledAtUtc = record.InstalledAtUtc == default
             ? existing.InstalledAtUtc
             : record.InstalledAtUtc;

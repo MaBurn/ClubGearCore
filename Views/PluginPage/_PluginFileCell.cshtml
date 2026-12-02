@@ -1,0 +1,33 @@
+@using ClubGear.Controllers
+@using ClubGear.Plugin.Contracts
+@model (string? Cell, IReadOnlyDictionary<string, PluginFileReference> Files)
+@*
+    CORE-02. A file-column cell. The cell comes from plugin row data and is untrusted: only a
+    reference the host's own records know for this module is rendered, everything else renders
+    nothing. URL, file name and size come from the host's record and are Razor-encoded; every view
+    or download still goes through /plugin-files/{reference}, which asks the plugin each time.
+*@
+@{
+    static string FormatSize(long bytes)
+        => bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024):0.#} MB"
+            : bytes >= 1024 ? $"{bytes / 1024.0:0.#} KB"
+            : $"{bytes} B";
+}
+@foreach (var reference in PluginPageController.SplitFileReferences(Model.Cell))
+{
+    if (!Model.Files.TryGetValue(reference, out var file))
+    {
+        continue;
+    }
+
+    var url = Url.Action("Get", "PluginFile", new { reference = file.Reference });
+    if (PluginFileController.InlineContentTypes.Contains(file.ContentType))
+    {
+        @* ponytail: the full-size image, bounded by CSS; add server-side thumbnails if pages get heavy. *@
+        <a href="@url" class="cg-plugin-file me-1"><img src="@url" alt="@file.FileName" loading="lazy" class="cg-plugin-file__thumb" /></a>
+    }
+    else
+    {
+        <a href="@url" class="cg-plugin-file me-1"><i class="bi bi-file-earmark-arrow-down me-1" aria-hidden="true"></i>@file.FileName (@FormatSize(file.SizeBytes))</a>
+    }
+}

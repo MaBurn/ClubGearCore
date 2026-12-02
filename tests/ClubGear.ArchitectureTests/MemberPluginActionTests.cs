@@ -97,6 +97,59 @@ public sealed class MemberPluginActionTests
         Assert.Contains("data-plugin-slot=\"edit-cards\"", slotPartialContent, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void MemberActionTexts_UseRealUmlauts()
+    {
+        var siteScriptContent = File.ReadAllText(GetProjectFilePath("wwwroot", "js", "site.js"));
+        var modalContent = File.ReadAllText(GetProjectFilePath("Views", "Members", "_PluginActionModal.cshtml"));
+
+        foreach (var ascii in new[] { "Ausfuehren", "waehlen", "Schliessen", "geoeffnet" })
+        {
+            Assert.DoesNotContain(ascii, siteScriptContent, StringComparison.Ordinal);
+            Assert.DoesNotContain(ascii, modalContent, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("|| 'Ausführen'", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("Bitte wählen", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"Schließen\"", modalContent, StringComparison.Ordinal);
+        Assert.Contains(">Ausführen</button>", modalContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MemberActionModal_MasksSecretFields_AndNeverPrefillsSecretOrFileFields()
+    {
+        var siteScriptContent = File.ReadAllText(GetProjectFilePath("wwwroot", "js", "site.js"));
+
+        // Secret renders as a password input, not as plain text.
+        Assert.Contains("var textType = field.inputType === 'Secret' ? 'password' : 'text';", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("type=\"' + textType + '\"", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("autocomplete=\"new-password\"", siteScriptContent, StringComparison.Ordinal);
+
+        // Neither the schema default nor a preset argument reaches a Secret or File field.
+        Assert.Contains("return field.inputType === 'Secret' || field.inputType === 'File';", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("var defaultValueAttr = !isNeverPrefilled(field) && hasValue(field.defaultValue)", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("schema || []).filter(isNeverPrefilled)", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("if (neverPrefilled.has(key)) {", siteScriptContent, StringComparison.Ordinal);
+        Assert.Contains("applyPresetArguments(fields, parseActionArguments(button), schema);", siteScriptContent, StringComparison.Ordinal);
+
+        // Values are set as DOM properties, never through innerHTML.
+        Assert.Contains("control.value = presetArguments[key] ?? '';", siteScriptContent, StringComparison.Ordinal);
+        Assert.DoesNotContain("innerHTML = presetArguments", siteScriptContent, StringComparison.Ordinal);
+    }
+
+    // Bootstrap's modal-dialog-scrollable only scrolls the body when header, body and footer are direct
+    // children of .modal-content; a form wedged in between cut off the submit button on tall plugin forms.
+    [Theory]
+    [InlineData("data-plugin-action-form", "Views", "Members", "_PluginActionModal.cshtml")]
+    [InlineData("data-plugin-page-action-form", "Views", "PluginPage", "_PluginPageActionModal.cshtml")]
+    [InlineData("data-plugin-command-form", "Views", "Admin", "Functions.cshtml")]
+    public void ScrollablePluginFormModals_FormIsTheModalContent(string formAttribute, params string[] path)
+    {
+        var content = File.ReadAllText(GetProjectFilePath(path));
+
+        Assert.Contains($"<form class=\"modal-content\" {formAttribute}>", content, StringComparison.Ordinal);
+    }
+
     private static ClaimsPrincipal BuildUser()
         => new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "api-tester")], "TestAuth"));
 

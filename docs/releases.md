@@ -15,6 +15,8 @@ For what changed in each release, see [`CHANGELOG.md`](../CHANGELOG.md).
 
 | Version | Date | Git ref | Artifact | Summary |
 |---|---|---|---|---|
+| `2026.12.0` | 2026-12-02 | `main` | `clubgear-2026.12.0.tar.gz` | .NET 10; browser tests for login and authorization (`tests/ClubGear.UiTests`, CI job `ui-login`); password change and reset with editable mail texts; configurable navigation; consolidated Administration menu; new logo and favicon; the SMTP/IMAP passwords are no longer sent to the browser; plugin contract up to 1.23.0. |
+| `2026.11.4` | 2026-11-16 | `main` | `clubgear-2026.11.4.tar.gz` | Every green `main` pipeline deploys to the Portainer test stack; production deploys through Portainer on a manual click. The rental plugin (RENT-01, 0.1.0) is tracked as submodule `plugins/RentalTool`. |
 | `2026.11.3` | 2026-11-10 | `main` | `clubgear-2026.11.3.tar.gz` | Plugin administration: administrator selects the provider of a single-active capability; the core default applies until then (CORE-14). The public mirror no longer carries personal identifiers. |
 | `2026.11.2` | 2026-11-10 | `main` | `clubgear-2026.11.2.tar.gz` | Security: plugin navigation routes with whitespace or control characters are dropped (off-site link via `/<tab>/host`), and plugin HTML keeps `name` only on form controls (no `document` property clobbering). |
 | `2026.11.1` | 2026-11-09 | `main` | `clubgear-2026.11.1.tar.gz` | Security: plugin HTML is sanitised before rendering (CORE-31), with host-handled self-service forms and host-owned action routing; plugin contract 1.16.0 adds the acting member (CORE-29). Plugins with inline scripts in their HTML need an update (ServiceBook: SB-04). |
@@ -133,6 +135,12 @@ docker compose --profile deploy up -d
 Everything mutable — the SQLite database and the mail pickup directory — is written to `/data`
 inside the container, which is the named volume `clubgear_clubgear-data`. Recreating or updating
 the container leaves it untouched; only `docker compose down -v` destroys it.
+Files uploaded through plugin pages live in `/data/files` (`FileStorage__RootPath`), so the backup
+below covers them together with the database that references them; restore both from the same
+archive.
+A single upload request through a plugin page may be up to 25 MB (10 MB per file). A reverse proxy in
+front of ClubGear must allow request bodies of that size on `/api/plugin/page-commands/upload`, or
+uploads fail with `413` before they reach the application (nginx: `client_max_body_size 25m;`).
 
 Back it up while the container is stopped, so SQLite is not mid-write:
 

@@ -3,6 +3,9 @@ using ClubGear.Data;
 using ClubGear.Models;
 using ClubGear.Models.Admin;
 using ClubGear.Models.Feedback;
+using ClubGear.Services.Abstractions;
+using ClubGear.Services.Authorization;
+using ClubGear.Services.Plugins.Status;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -276,13 +279,112 @@ public sealed class RolePermissionsControllerTests
         Assert.Equal("error", sut.TempData[ActionFeedbackViewModel.TempDataKindKey]);
     }
 
+    // ── CORE-64 — keys declared by installed plugins ─────────────────────────
+    // No Permissions row exists for these keys: the startup seed has not run since the install.
+
+    [Fact]
+    public async Task Grant_KeyDeclaredByInstalledPlugin_IsGranted_AndListed()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var store = new DbPluginStatusStore(fixture.DbContext);
+        await store.UpsertAsync(PluginRecord("plugin.tool", isActive: true, "tool.read", "tool.write"));
+        fixture.DbContext.Roles.Add(new IdentityRole("Editor") { NormalizedName = "EDITOR" });
+        await fixture.DbContext.SaveChangesAsync();
+
+        using var sut = BuildController(fixture.DbContext, new CorePermissionDefinitionProvider(store));
+        await sut.Grant("Editor", "tool.write");
+
+        Assert.Equal("success", sut.TempData[ActionFeedbackViewModel.TempDataKindKey]);
+        Assert.True(await fixture.DbContext.RolePermissions
+            .AnyAsync(rp => rp.RoleName == "Editor" && rp.PermissionKey == "tool.write"));
+
+        var model = Assert.IsType<RolePermissionsViewModel>(Assert.IsType<ViewResult>(await sut.Index()).Model);
+        var listed = model.Permissions.SelectMany(g => g.Permissions).Select(p => p.Key).ToList();
+        Assert.Contains("tool.read", listed);
+        Assert.Contains("tool.write", listed);
+        Assert.Equal(listed.Count, listed.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Grant_KeyNotDeclaredByAnyInstalledPlugin_IsRejected()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var store = new DbPluginStatusStore(fixture.DbContext);
+        await store.UpsertAsync(PluginRecord("plugin.tool", isActive: true, "tool.read"));
+        fixture.DbContext.Roles.Add(new IdentityRole("Editor") { NormalizedName = "EDITOR" });
+        await fixture.DbContext.SaveChangesAsync();
+
+        using var sut = BuildController(fixture.DbContext, new CorePermissionDefinitionProvider(store));
+        await sut.Grant("Editor", "tool.admin");
+        await sut.Grant("Editor", "TOOL.READ"); // exact declared key only
+
+        Assert.Equal("error", sut.TempData[ActionFeedbackViewModel.TempDataKindKey]);
+        Assert.Equal(0, await fixture.DbContext.RolePermissions.CountAsync());
+    }
+
+    [Fact]
+    public async Task Grant_KeyOfUninstalledPlugin_IsRejected()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var store = new DbPluginStatusStore(fixture.DbContext);
+        await store.UpsertAsync(PluginRecord("plugin.tool", isActive: false, "tool.read"));
+        await store.DeleteAsync("plugin.tool");
+        fixture.DbContext.Roles.Add(new IdentityRole("Editor") { NormalizedName = "EDITOR" });
+        await fixture.DbContext.SaveChangesAsync();
+
+        using var sut = BuildController(fixture.DbContext, new CorePermissionDefinitionProvider(store));
+        await sut.Grant("Editor", "tool.read");
+
+        Assert.Equal("error", sut.TempData[ActionFeedbackViewModel.TempDataKindKey]);
+        Assert.Equal(0, await fixture.DbContext.RolePermissions.CountAsync());
+    }
+
+    [Fact]
+    public async Task Grant_KeyOfDisabledPlugin_IsGranted_AndExistingGrantsSurvive()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        var store = new DbPluginStatusStore(fixture.DbContext);
+        await store.UpsertAsync(PluginRecord("plugin.tool", isActive: true, "tool.read", "tool.write"));
+        fixture.DbContext.Roles.Add(new IdentityRole("Editor") { NormalizedName = "EDITOR" });
+        await fixture.DbContext.SaveChangesAsync();
+
+        using var sut = BuildController(fixture.DbContext, new CorePermissionDefinitionProvider(store));
+        await sut.Grant("Editor", "tool.read");
+
+        // Disabling keeps the installed record and only clears IsActive.
+        await store.UpsertAsync(PluginRecord("plugin.tool", isActive: false, "tool.read", "tool.write"));
+        await sut.Grant("Editor", "tool.write");
+
+        var granted = await fixture.DbContext.RolePermissions
+            .Where(rp => rp.RoleName == "Editor")
+            .Select(rp => rp.PermissionKey)
+            .ToListAsync();
+        Assert.Equal(["tool.read", "tool.write"], granted.Order().ToList());
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private static RolePermissionsController BuildController(ApplicationDbContext dbContext)
+    private static PluginStatusRecord PluginRecord(string key, bool isActive, params string[] permissions) => new()
+    {
+        Key = key,
+        DisplayName = "Tool Plugin",
+        Version = "1.0.0",
+        EntryPoint = "Tool.Plugin",
+        RequiredCoreVersion = ">=1.0.0",
+        InstallSource = "zip",
+        PackageHash = "HASH",
+        PackagePath = "/tmp/tool.zip",
+        IsActive = isActive,
+        PermissionsJson = System.Text.Json.JsonSerializer.Serialize(permissions)
+    };
+
+    private static RolePermissionsController BuildController(
+        ApplicationDbContext dbContext,
+        params IPermissionDefinitionProvider[] permissionDefinitionProviders)
     {
         var httpContext = new DefaultHttpContext();
         var tempData = new TempDataDictionary(httpContext, new TestTempDataProvider());
-        var controller = new RolePermissionsController(dbContext)
+        var controller = new RolePermissionsController(dbContext, permissionDefinitionProviders)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             TempData = tempData

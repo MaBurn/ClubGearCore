@@ -4,18 +4,13 @@
 }
 
 <div class="cg-page cg-page--external-login-admin" data-page="external-login-admin">
-    <section class="cg-page-section cg-page-header d-flex flex-wrap justify-content-between align-items-start gap-3">
-        <div>
-            <h1 class="h3 mb-1">Externe Anmeldung</h1>
-            <p class="text-muted mb-0">Identity-Provider-Plugins konfigurieren und aktivieren.</p>
-        </div>
-    </section>
+    <partial name="_AdminPageHeader" model='"Identity-Provider-Plugins konfigurieren und aktivieren."' />
 
     <section class="cg-page-section">
         @if (!Model.Any())
         {
             <div class="alert alert-info">
-                Keine Identity-Provider-Plugins geladen. Installieren Sie ein Plugin, das einen Identity Provider bereitstellt.
+                Keine Identity-Provider-Plugins geladen. Installiere ein Plugin, das einen Identity Provider bereitstellt.
             </div>
         }
         else
@@ -25,7 +20,7 @@
                     <thead class="table-light">
                         <tr>
                             <th scope="col">Provider</th>
-                            <th scope="col">Schluessel</th>
+                            <th scope="col">Schlüssel</th>
                             <th scope="col">Status</th>
                             <th scope="col" class="external-login-table__actions-head">Aktionen</th>
                         </tr>
@@ -39,7 +34,7 @@
                                 <td>
                                     @if (!provider.IsAvailable)
                                     {
-                                        <span class="badge bg-danger"><i class="bi bi-exclamation-triangle me-1"></i>Nicht verfuegbar</span>
+                                        <span class="badge bg-danger"><i class="bi bi-exclamation-triangle me-1"></i>Nicht verfügbar</span>
                                     }
                                     else if (provider.IsEnabled)
                                     {
@@ -111,7 +106,7 @@
                 const button = form.querySelector('button[type="submit"]');
                 const status = form.querySelector('[role="status"]');
                 button.disabled = true;
-                status.textContent = 'Pruefung laeuft ...';
+                status.textContent = 'Prüfung läuft …';
                 status.className = 'small text-muted';
 
                 try {

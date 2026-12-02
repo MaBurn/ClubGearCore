@@ -41,7 +41,18 @@ public enum PluginMemberSlotKind
 public sealed record PluginMemberProviderContribution(
     PluginMemberSlotKind SlotKind,
     string ProviderType,
-    int Order = 0);
+    int Order = 0)
+{
+    /// <summary>
+    /// Contract 1.18.0. The permission a user needs before the host asks this provider for its
+    /// slots at all. The key must be one of the manifest's declared permissions, or the plugin is
+    /// rejected at load time. Without the permission the slot stays empty and the provider is not
+    /// constructed. <c>null</c> keeps the pre-1.18.0 behaviour: the host checks nothing, and the
+    /// provider must enforce its own permission. Action slots additionally keep their per-action
+    /// <c>PermissionKey</c> check.
+    /// </summary>
+    public string? RequiredPermission { get; init; }
+}
 
 public sealed record PluginBackgroundJobContribution(string Key, string JobType);
 

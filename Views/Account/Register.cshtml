@@ -6,6 +6,7 @@
 <section class="cg-page-section">
 <div class="row justify-content-center">
     <div class="col-md-6 col-lg-5">
+        <div class="text-center mb-4"><img src="~/img/clubgear-logo.svg" alt="ClubGear" class="cg-auth-logo" width="240" height="202" /></div>
         <div class="card shadow-sm cg-panel">
             <div class="card-body p-4">
                 <h1 class="h3 mb-4 cg-page-title">Registrieren</h1>
@@ -26,7 +27,8 @@
 
                     <div class="mb-3">
                         <label for="password" class="form-label">Passwort</label>
-                        <input id="password" name="password" class="form-control" type="password" minlength="8" required />
+                        <input id="password" name="password" class="form-control" type="password" autocomplete="new-password" minlength="8" required aria-describedby="password-hint" />
+                        <div id="password-hint" class="form-text">Mindestens 8 Zeichen, mit Groß- und Kleinbuchstaben, einer Ziffer und einem Sonderzeichen (z. B. ! oder ?).</div>
                     </div>
 
                     <button type="submit" class="btn btn-primary w-100">Konto erstellen</button>

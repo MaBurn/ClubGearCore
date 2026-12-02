@@ -67,7 +67,7 @@ public sealed class SelfServiceControllerIndexTests
         ISelfServiceFeatureService selfServiceFeatureService,
         IMemberPluginSlotService slotService)
     {
-        return new SelfServiceController(selfServiceFeatureService, slotService, new FakeSelfServiceSectionService())
+        return new SelfServiceController(selfServiceFeatureService, slotService, new FakeSelfServiceSectionService(), null!)
         {
             ControllerContext = new ControllerContext
             {

@@ -209,21 +209,21 @@ internal sealed class ExternalLoginService : IExternalLoginService
             _logger.LogError(ex, "HandleCallbackAsync: failed to retrieve external login info.");
             await ClearExternalBestEffortAsync();
             return new ExternalLoginOutcome(ExternalLoginStatus.ProviderError,
-                ErrorMessage: "Failed to retrieve external login info.");
+                ErrorMessage: "Die Anmeldedaten des Identity Providers konnten nicht gelesen werden.");
         }
 
         if (!await ClearExternalAsync(ct))
         {
             return new ExternalLoginOutcome(
                 ExternalLoginStatus.InternalError,
-                ErrorMessage: "Could not clear the temporary external-login session.");
+                ErrorMessage: "Die vorläufige Sitzung der externen Anmeldung konnte nicht beendet werden.");
         }
 
         if (info is null)
         {
             _logger.LogWarning("HandleCallbackAsync: no external login info available.");
             return new ExternalLoginOutcome(ExternalLoginStatus.ProviderError,
-                ErrorMessage: "No external login info available.");
+                ErrorMessage: "Der Identity Provider hat keine Anmeldedaten geliefert.");
         }
 
         // Determine the provider key from the login provider name (strip "oidc." prefix).
@@ -244,7 +244,7 @@ internal sealed class ExternalLoginService : IExternalLoginService
                 providerKey);
             return new ExternalLoginOutcome(
                 ExternalLoginStatus.ProviderError,
-                ErrorMessage: "Identity provider is not enabled.",
+                ErrorMessage: "Dieser Identity Provider ist nicht aktiviert.",
                 ProviderKey: providerKey);
         }
 
@@ -274,7 +274,7 @@ internal sealed class ExternalLoginService : IExternalLoginService
                 providerKey);
             return new ExternalLoginOutcome(
                 ExternalLoginStatus.ProviderError,
-                ErrorMessage: "Identity provider configuration is incomplete.",
+                ErrorMessage: "Die Konfiguration des Identity Providers ist unvollständig.",
                 ProviderKey: providerKey);
         }
 
@@ -303,7 +303,7 @@ internal sealed class ExternalLoginService : IExternalLoginService
                 providerKey);
             return new ExternalLoginOutcome(
                 ExternalLoginStatus.ProviderError,
-                ErrorMessage: "Identity-provider claim mapping failed.",
+                ErrorMessage: "Die Angaben des Identity Providers konnten nicht übernommen werden.",
                 ProviderKey: providerKey);
         }
 
@@ -349,7 +349,7 @@ internal sealed class ExternalLoginService : IExternalLoginService
                 Status: ExternalLoginStatus.InternalError,
                 ExternalUserId: effectiveSubject,
                 ProviderKey: providerKey,
-                ErrorMessage: "Could not create the local application session.");
+                ErrorMessage: "Die Anmeldung bei ClubGear konnte nicht abgeschlossen werden.");
         }
 
         if (!signedIn)
@@ -362,7 +362,7 @@ internal sealed class ExternalLoginService : IExternalLoginService
                 Status: ExternalLoginStatus.NoLinkedMember,
                 ExternalUserId: effectiveSubject,
                 ProviderKey: providerKey,
-                ErrorMessage: "The linked member has no ClubGear application account.");
+                ErrorMessage: "Das verknüpfte Mitglied hat kein ClubGear-Benutzerkonto.");
         }
 
         return new ExternalLoginOutcome(

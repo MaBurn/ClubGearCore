@@ -232,6 +232,52 @@ public sealed class PluginInstallerServiceTests
         Assert.Equal("vehicle-data", stored!.Category);
     }
 
+    [Fact]
+    public async Task ZipInstall_PersistsNotificationKinds_AsJson_ThatRoundTrips()
+    {
+        using var rsa = RSA.Create(2048);
+        await using var fixture = await CreateFixtureAsync();
+        var sut = CreateSut(new MutableCatalogProvider(), new StaticPackageDownloader(), fixture.Store);
+
+        var package = CreateSignedPackage(
+            moduleId: "clubgear.zip.notifying",
+            displayName: "Notifying Plugin",
+            pluginVersion: new Version(1, 0, 0),
+            rsa,
+            notificationKindsJson: """[{ "key": "rental.due", "displayName": "Faellig", "defaultChannels": ["email", "inapp"] }]""");
+
+        var result = await sut.InstallOrUpgradeFromZipAsync(
+            "notifying-1.0.0.zip",
+            package.PackageBytes,
+            package.ExpectedSha256Hex,
+            package.SignatureBase64,
+            package.PublicKeyPem);
+
+        Assert.True(result.Success, result.Message);
+
+        var stored = fixture.Store.GetByKey("clubgear.zip.notifying");
+        var kinds = System.Text.Json.JsonSerializer.Deserialize<Plugin.Contracts.PluginNotificationKind[]>(stored!.NotificationKindsJson);
+        var kind = Assert.Single(kinds!);
+        Assert.Equal("rental.due", kind.Key);
+        Assert.Equal("Faellig", kind.DisplayName);
+        Assert.Equal(["email"], kind.DefaultChannels);
+    }
+
+    [Fact]
+    public async Task ZipInstall_WithoutNotificationKinds_StoresEmptyArray()
+    {
+        using var rsa = RSA.Create(2048);
+        await using var fixture = await CreateFixtureAsync();
+        var sut = CreateSut(new MutableCatalogProvider(), new StaticPackageDownloader(), fixture.Store);
+
+        var package = CreateSignedPackage("clubgear.zip.quiet", "Quiet Plugin", new Version(1, 0, 0), rsa);
+        var result = await sut.InstallOrUpgradeFromZipAsync(
+            "quiet-1.0.0.zip", package.PackageBytes, package.ExpectedSha256Hex, package.SignatureBase64, package.PublicKeyPem);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal("[]", fixture.Store.GetByKey("clubgear.zip.quiet")!.NotificationKindsJson);
+    }
+
     private static PluginInstallerService CreateSut(IPluginCatalogProvider provider, IPluginPackageDownloader downloader, IPluginStatusStore statusStore)
         => new(
             [provider],
@@ -250,11 +296,17 @@ public sealed class PluginInstallerServiceTests
         RSA rsa,
         bool useLegacyManifest = false,
         string requiredCoreVersion = ">=1.13.0",
-        string? category = null)
+        string? category = null,
+        string? notificationKindsJson = null)
     {
         var categoryLine = category is not null ? $$$"""
   "category": "{{{category}}}",
 """ : "";
+        if (notificationKindsJson is not null)
+        {
+            categoryLine += $"  \"notificationKinds\": {notificationKindsJson},\n";
+        }
+
         var manifest = useLegacyManifest
             ?
             $$"""

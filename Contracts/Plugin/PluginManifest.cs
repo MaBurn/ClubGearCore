@@ -27,6 +27,13 @@ public sealed record PluginManifest(
 
     public IReadOnlyList<PluginDependency> Dependencies { get; init; } = Array.Empty<PluginDependency>();
 
+    // 1.19.0 (CORE-04). Init-only so the positional constructor keeps its arity.
+    public IReadOnlyList<PluginNotificationKind> NotificationKinds { get; init; } = Array.Empty<PluginNotificationKind>();
+
+    // 1.22.0. Optional plugin.json "price"; null or 0 means free, never negative.
+    // Init-only so the positional constructor keeps its arity.
+    public decimal? Price { get; init; }
+
     private static string CreateSuggestedDataPrefix(string value)
     {
         var builder = new System.Text.StringBuilder(value.Length + 8);

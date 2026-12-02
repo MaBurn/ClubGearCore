@@ -1,10 +1,10 @@
-@model int
+@model ClubGear.ViewComponents.InboxBadgeViewModel
 
-<a class="nav-link position-relative" asp-controller="Messages" asp-action="Index">
+<a class="@Model.CssClass position-relative" asp-controller="Messages" asp-action="Index">
     <i class="bi bi-envelope"></i> Nachrichten
-    @if (Model > 0)
+    @if (Model.Unread > 0)
     {
-        <span class="badge rounded-pill text-bg-danger ms-1">@Model</span>
-        <span class="visually-hidden">@Model ungelesene Nachrichten</span>
+        <span class="badge rounded-pill text-bg-danger ms-1">@Model.Unread</span>
+        <span class="visually-hidden">@Model.Unread ungelesene Nachrichten</span>
     }
 </a>

@@ -44,7 +44,9 @@ cookie_jar="$(mktemp)"
 trap 'rm -f "$cookie_jar"' EXIT
 
 login_page="$(curl -sS -c "$cookie_jar" "$base_url/Account/Login")"
-token="$(printf '%s' "$login_page" | grep -o 'name="__RequestVerificationToken"[^>]*value="[^"]*"' | head -1 | sed -E 's/.*value="([^"]*)".*/\1/')"
+# grep -m 1 rather than "| head -1": with pipefail, head closing the pipe early killed grep with
+# SIGPIPE under BusyBox (the Alpine CI image) and set -e then ended the script without a word.
+token="$(printf '%s' "$login_page" | grep -o -m 1 'name="__RequestVerificationToken"[^>]*value="[^"]*"' | sed -E 's/.*value="([^"]*)".*/\1/')" || true
 if [[ -z "$token" ]]; then
   echo "Could not read antiforgery token — is $base_url reachable and serving the login page?" >&2
   exit 1
@@ -83,9 +85,22 @@ rm -f /tmp/install-plugin-release-payload.json
 module_id="$(printf '%s' "$install_response" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("plugin",{}).get("moduleId","") if d.get("success") else "")')"
 is_active="$(printf '%s' "$install_response" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("plugin",{}).get("isActive", True))')"
 
-if [[ -n "$module_id" && "$is_active" == "False" ]]; then
-  curl -sS -b "$cookie_jar" -X POST "$base_url/api/plugins/$module_id/activate"
-  echo
+if [[ -z "$module_id" ]]; then
+  echo "Install of $plugin_name $version failed: $install_response" >&2
+  exit 1
+fi
+
+install_status="$(printf '%s' "$install_response" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')"
+
+# An upgrade only records the new version; the runtime keeps the old one (or none, if the old one
+# was incompatible) until the plugin is activated again or the host restarts. Activating an
+# active plugin reloads it and runs the new version's migrations.
+if [[ "$is_active" == "False" || "$install_status" == "upgraded" ]]; then
+  if ! activate_response="$(curl -sS --fail-with-body -b "$cookie_jar" -X POST "$base_url/api/plugins/$module_id/activate")"; then
+    echo "Activation of $plugin_name $version failed: $activate_response" >&2
+    exit 1
+  fi
+  printf '%s\n' "$activate_response"
 else
   printf '%s\n' "$install_response"
 fi

@@ -13,9 +13,10 @@ stages:
   - test
   - image
   - deploy
+  - verify
 
 default:
-  image: mcr.microsoft.com/dotnet/sdk:8.0
+  image: mcr.microsoft.com/dotnet/sdk:10.0
   interruptible: true
   cache:
     key: "nuget-$CI_PROJECT_ID"
@@ -260,46 +261,6 @@ build:
       when: never
     - when: on_success
 
-package-plugins:
-  stage: build
-  before_script:
-    # package-plugin.sh zips the payload; the .NET SDK image has no zip.
-    - apt-get update -qq && apt-get install -y --no-install-recommends zip
-  script:
-    - |
-      install_key() {
-        plugin="$1"; keyfile="$2"
-        if [ -z "$keyfile" ] || [ ! -s "$keyfile" ]; then
-          echo "No signing key supplied for $plugin." >&2
-          echo "Define a file-type CI variable holding dist/signer-private.pem for it." >&2
-          echo "Refusing to package without it: package-plugin.sh would mint a fresh key and" >&2
-          echo "overwrite the published dist/signer-public.pem, breaking every installation" >&2
-          echo "that pinned the old one." >&2
-          exit 1
-        fi
-        mkdir -p "plugins/$plugin/.signing"
-        cp "$keyfile" "plugins/$plugin/.signing/signer-private.pem"
-        chmod 600 "plugins/$plugin/.signing/signer-private.pem"
-      }
-      install_key CarInfo "${CARINFO_SIGNING_KEY:-}"
-      install_key ServiceBook "${SERVICEBOOK_SIGNING_KEY:-}"
-      install_key Finance "${FINANCE_SIGNING_KEY:-}"
-    - scripts/package-plugin.sh plugins/CarInfo
-    - scripts/package-plugin.sh plugins/ServiceBook
-    - scripts/package-plugin.sh plugins/Finance
-  after_script:
-    - rm -f plugins/CarInfo/.signing/signer-private.pem plugins/ServiceBook/.signing/signer-private.pem plugins/Finance/.signing/signer-private.pem
-  artifacts:
-    expire_in: 7 days
-    paths:
-      - plugins/CarInfo/dist/
-      - plugins/ServiceBook/dist/
-      - plugins/Finance/dist/
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - when: on_success
-
 test:
   stage: test
   before_script:
@@ -395,33 +356,105 @@ container-scan:
     - if: $CI_COMMIT_TAG
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-deploy-podman-production:
+.deploy-portainer:
   stage: deploy
-  tags:
-    - podman-production
-  # Overrides the global default: auto-cancelling a redundant pipeline must never
-  # abort a running deployment between `podman run --replace` and a healthy container.
+  image: alpine:3.20
+  # Overrides the global default: auto-cancelling a redundant pipeline must never abort a
+  # running deployment between the stack update and the check that the new container is up.
   interruptible: false
-  variables:
-    GIT_STRATEGY: none
-    PODMAN_CONTAINER_NAME: clubgear
-    PODMAN_ENV_FILE: /etc/clubgear/clubgear.env
-    PODMAN_DATA_DIR: /var/lib/clubgear
-    PODMAN_HTTP_PORT: "5080"
+  cache: []
+  # PORTAINER_URL, PORTAINER_API_KEY, PORTAINER_STACK_ID and optionally DEPLOY_HEALTH_URL come
+  # from CI/CD variables scoped to the job's environment; see docs/gitlab-ci.md.
+  # With CLUBGEAR_URL, CLUBGEAR_ADMIN_EMAIL and CLUBGEAR_ADMIN_PASSWORD also set, the job then
+  # installs and activates the signed package of every plugin at the version its submodule
+  # pointer declares. A version that is already installed is left as it is.
+  before_script:
+    - apk add --no-cache bash curl jq python3
+  script:
+    - CLUBGEAR_IMAGE="$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" sh scripts/deploy-portainer.sh
+    - |
+      if [ -z "${CLUBGEAR_URL:-}" ] || [ -z "${CLUBGEAR_ADMIN_EMAIL:-}" ] || [ -z "${CLUBGEAR_ADMIN_PASSWORD:-}" ]; then
+        echo "CLUBGEAR_URL or the admin credentials are not set for this environment; skipping plugin installation."
+        exit 0
+      fi
+      failed=""
+      # ponytail: alphabetical order happens to install Inventar before RentalTool, which depends
+      # on it; sort by declared dependencies once a plugin depends on one that sorts after it.
+      for dir in plugins/*/; do
+        name="$(basename "$dir")"
+        if ! ls "$dir"dist/*.signature.b64 >/dev/null 2>&1; then
+          echo "Skipping $name: no signed package in its dist/."
+          continue
+        fi
+        bash scripts/install-plugin-release.sh "$dir" || failed="$failed $name"
+      done
+      if [ -n "$failed" ]; then
+        echo "Plugin installation failed for:$failed" >&2
+        exit 1
+      fi
+
+deploy-test:
+  extends: .deploy-portainer
+  resource_group: test
+  environment:
+    name: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+deploy-production:
+  extends: .deploy-portainer
   resource_group: production
   environment:
     name: production
-  before_script:
-    - test -r "$PODMAN_ENV_FILE"
-    - test -d "$PODMAN_DATA_DIR"
-    - echo "$CI_REGISTRY_PASSWORD" | podman login --username "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-  script:
-    - podman pull "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
-    - podman run --detach --replace --name "$PODMAN_CONTAINER_NAME" --restart=always --env-file "$PODMAN_ENV_FILE" --publish "$PODMAN_HTTP_PORT:8080" --volume "$PODMAN_DATA_DIR:/data:Z" "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
-    - podman image prune --force
-  after_script:
-    - podman logout "$CI_REGISTRY" || true
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: manual
       allow_failure: true
+
+# CORE-36. The login, driven through a real browser against the instance that was just deployed. The
+# plugin installation of deploy-test only noticed a broken login by accident (2026-12-01: "Login failed
+# (HTTP 200)" for every plugin and nobody looked). Runs even when deploy-test failed, because a login
+# that does not work is exactly what must not be hidden behind another red job. Uses the CI/CD variables
+# of the test environment: CLUBGEAR_URL and the account CLUBGEAR_ADMIN_EMAIL / CLUBGEAR_ADMIN_PASSWORD.
+ui-login:
+  stage: verify
+  needs:
+    - deploy-test
+  environment:
+    name: test
+    action: access
+  interruptible: false
+  before_script:
+    # Ubuntu's chromium package is only a snap stub (no browser without snapd), so install Google Chrome
+    # from its .deb, which also pulls in the libraries. Selenium Manager (part of Selenium.WebDriver) then
+    # fetches the chromedriver that matches the installed version.
+    - apt-get update -qq && apt-get install -y --no-install-recommends ca-certificates curl
+    - curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    - apt-get install -y --no-install-recommends /tmp/chrome.deb
+    - google-chrome --version
+  script:
+    - |
+      if [ -z "${CLUBGEAR_URL:-}" ] || [ -z "${CLUBGEAR_ADMIN_EMAIL:-}" ] || [ -z "${CLUBGEAR_ADMIN_PASSWORD:-}" ]; then
+        echo "CLUBGEAR_URL or the account is not set for this environment: the login cannot be checked." >&2
+        exit 1
+      fi
+    - export CHROME_BIN=/usr/bin/google-chrome
+    - export CLUBGEAR_UI_URL="$CLUBGEAR_URL" CLUBGEAR_UI_FULL_EMAIL="$CLUBGEAR_ADMIN_EMAIL" CLUBGEAR_UI_FULL_PASSWORD="$CLUBGEAR_ADMIN_PASSWORD"
+    - dotnet restore tests/ClubGear.UiTests/ClubGear.UiTests.csproj
+    - dotnet test tests/ClubGear.UiTests/ClubGear.UiTests.csproj -c Release --no-restore --logger "junit;LogFilePath=$CI_PROJECT_DIR/TestResults/ui-login.xml;MethodFormat=Class;FailureBodyFormat=Verbose"
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - TestResults/
+    reports:
+      junit: TestResults/ui-login.xml
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: always

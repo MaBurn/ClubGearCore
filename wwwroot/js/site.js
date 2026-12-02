@@ -184,6 +184,11 @@ document.addEventListener('change', function (event) {
         return value !== null && value !== undefined && value !== '';
     }
 
+    // Secret and File fields are never prefilled: neither from a preset argument nor from a default.
+    function isNeverPrefilled(field) {
+        return field.inputType === 'Secret' || field.inputType === 'File';
+    }
+
     function parseActionSchema(button) {
         try {
             return JSON.parse(button.getAttribute('data-plugin-action-schema') || '[]');
@@ -296,7 +301,7 @@ document.addEventListener('change', function (event) {
         var constraints = field.constraints || {};
         var requiredAttr = field.required ? ' required' : '';
         var placeholderAttr = hasValue(field.placeholder) ? ' placeholder="' + escapeHtml(field.placeholder) + '"' : '';
-        var defaultValueAttr = hasValue(field.defaultValue) ? ' value="' + escapeHtml(field.defaultValue) + '"' : '';
+        var defaultValueAttr = !isNeverPrefilled(field) && hasValue(field.defaultValue) ? ' value="' + escapeHtml(field.defaultValue) + '"' : '';
         var helpText = hasValue(field.helpText) ? '<div class="form-text">' + escapeHtml(field.helpText) + '</div>' : '';
         var label = escapeHtml(field.label) + (field.required ? ' <span class="text-danger">*</span>' : '');
         var minLengthAttr = hasValue(constraints.minLength) ? ' minlength="' + escapeHtml(constraints.minLength) + '"' : '';
@@ -371,26 +376,36 @@ document.addEventListener('change', function (event) {
             return '<div class="' + wrapperClass + '">'
                 + '<label class="form-label" for="' + fieldId + '">' + label + '</label>'
                 + '<select class="form-select" id="' + fieldId + '" data-plugin-action-field="' + escapeHtml(field.key) + '"' + requiredAttr + '>'
-                + '<option value="">Bitte waehlen</option>' + options
+                + '<option value="">Bitte wählen</option>' + options
                 + '</select>' + helpText
                 + '<div class="invalid-feedback" data-plugin-action-feedback="' + escapeHtml(field.key) + '"></div>'
                 + '</div>';
         }
 
+        var textType = field.inputType === 'Secret' ? 'password' : 'text';
+        var autocompleteAttr = field.inputType === 'Secret' ? ' autocomplete="new-password"' : '';
         return '<div class="' + wrapperClass + '">'
             + '<label class="form-label" for="' + fieldId + '">' + label + '</label>'
-            + '<input class="form-control" type="text" id="' + fieldId + '" data-plugin-action-field="' + escapeHtml(field.key) + '"' + requiredAttr + placeholderAttr + defaultValueAttr + minLengthAttr + maxLengthAttr + regexAttr + ' />'
+            + '<input class="form-control" type="' + textType + '" id="' + fieldId + '" data-plugin-action-field="' + escapeHtml(field.key) + '"' + requiredAttr + placeholderAttr + defaultValueAttr + autocompleteAttr + minLengthAttr + maxLengthAttr + regexAttr + ' />'
             + helpText
             + '<div class="invalid-feedback" data-plugin-action-feedback="' + escapeHtml(field.key) + '"></div>'
             + '</div>';
     }
 
-    function applyPresetArguments(fields, presetArguments) {
+    function applyPresetArguments(fields, presetArguments, schema) {
         if (!fields || !presetArguments) {
             return;
         }
 
+        var neverPrefilled = new Set((schema || []).filter(isNeverPrefilled).map(function (field) {
+            return String(field.key);
+        }));
+
         Object.keys(presetArguments).forEach(function (key) {
+            if (neverPrefilled.has(key)) {
+                return;
+            }
+
             var control = fields.querySelector('[data-plugin-action-field="' + selectorValue(key) + '"]');
             if (!control) {
                 return;
@@ -414,17 +429,17 @@ document.addEventListener('change', function (event) {
         var submit = getModalPart('[data-plugin-action-submit]');
 
         if (!modal || !form || !fields || !title || !meta || !submit) {
-            window.alert('Plugin-Aktion kann nicht geoeffnet werden.');
+            window.alert('Plugin-Aktion kann nicht geöffnet werden.');
             return;
         }
 
         activeActionButton = button;
         clearModalErrors();
         fields.innerHTML = schema.map(renderField).join('');
-        applyPresetArguments(fields, parseActionArguments(button));
+        applyPresetArguments(fields, parseActionArguments(button), schema);
         title.textContent = button.getAttribute('data-plugin-action-label') || 'Plugin-Aktion';
         meta.textContent = button.getAttribute('data-plugin-action-confirm') || '';
-        submit.textContent = button.getAttribute('data-plugin-action-label') || 'Ausfuehren';
+        submit.textContent = button.getAttribute('data-plugin-action-label') || 'Ausführen';
         submit.className = button.className;
         getModalInstance()?.show();
     }

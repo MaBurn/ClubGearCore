@@ -82,10 +82,6 @@ public class Member
 
     public bool IsDeceased { get; set; }
 
-    public bool NotifyViaEmail { get; set; }
-
-    public bool NotifyViaMatrix { get; set; }
-
     public bool DataprivacyAccepted { get; set; }
 
     public bool NewsletterConsent { get; set; }

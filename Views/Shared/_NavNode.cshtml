@@ -1,0 +1,105 @@
+@using ClubGear.Services.Abstractions
+@model (NavigationNode Node, int Level, NavigationPosition Position)
+@{
+    // One node of the main navigation (see INavigationLayoutService). Plain links render as links; a
+    // node with children or links is a group. Group nesting uses native <details>, so it works with
+    // touch and keyboard and needs no script: Bootstrap itself cannot nest dropdowns.
+    var node = Model.Node;
+    var level = Model.Level;
+    var side = Model.Position != NavigationPosition.Top;
+    var isInbox = node.Key == NavigationKeys.Inbox;
+    var path = Context.Request.Path.Value;
+
+    bool HoldsCurrentPage(NavigationNode n)
+        => (n.Href is not null && string.Equals(n.Href, path, StringComparison.OrdinalIgnoreCase))
+           || n.Links.Any(link => string.Equals(link.Href, path, StringComparison.OrdinalIgnoreCase))
+           || n.Children.Any(HoldsCurrentPage);
+}
+@if (!node.IsGroup)
+{
+    if (side)
+    {
+        <li class="nav-item">
+            @if (isInbox)
+            {
+                @await Component.InvokeAsync("InboxBadge", new { cssClass = "nav-link" })
+            }
+            else
+            {
+                <a class="nav-link" href="@node.Href">@if (node.Icon is not null){<i class="bi @node.Icon"></i>} @node.Label</a>
+            }
+        </li>
+    }
+    else if (level == 1)
+    {
+        <li class="nav-item">
+            @if (isInbox)
+            {
+                @await Component.InvokeAsync("InboxBadge", new { cssClass = "nav-link" })
+            }
+            else
+            {
+                <a class="nav-link" href="@node.Href">@if (node.Icon is not null){<i class="bi @node.Icon"></i>} @node.Label</a>
+            }
+        </li>
+    }
+    else
+    {
+        <li>
+            @if (isInbox)
+            {
+                @await Component.InvokeAsync("InboxBadge", new { cssClass = "dropdown-item" })
+            }
+            else
+            {
+                <a class="dropdown-item" href="@node.Href">@if (node.Icon is not null){<i class="bi @node.Icon me-1"></i>}@node.Label</a>
+            }
+        </li>
+    }
+}
+else if (side)
+{
+    <li class="nav-item">
+        <details class="cg-side-group" open="@HoldsCurrentPage(node)">
+            <summary class="nav-link">@if (node.Icon is not null){<i class="bi @node.Icon"></i>} @node.Label</summary>
+            <ul class="nav flex-column cg-side-group__list">
+                <partial name="_NavLinks" model="(node.Links, true)" />
+                @foreach (var child in node.Children)
+                {
+                    <partial name="_NavNode" model="(child, level + 1, Model.Position)" />
+                }
+            </ul>
+        </details>
+    </li>
+}
+else if (level == 1)
+{
+    var dropdownId = $"navDropdown-{node.Key.Replace(':', '-').Replace('/', '-')}";
+    <li class="nav-item dropdown">
+        <a class="nav-link dropdown-toggle" href="#" id="@dropdownId" role="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+            @if (node.Icon is not null){<i class="bi @node.Icon"></i>} @node.Label
+        </a>
+        <ul class="dropdown-menu @(node.Key == NavigationKeys.Admin ? "cg-admin-menu" : null)" aria-labelledby="@dropdownId">
+            <partial name="_NavLinks" model="(node.Links, false)" />
+            @foreach (var child in node.Children)
+            {
+                <partial name="_NavNode" model="(child, level + 1, Model.Position)" />
+            }
+        </ul>
+    </li>
+}
+else
+{
+    <li>
+        <details class="cg-nav-sub" open="@HoldsCurrentPage(node)">
+            <summary class="dropdown-item">@if (node.Icon is not null){<i class="bi @node.Icon me-1"></i>}@node.Label</summary>
+            <ul class="list-unstyled cg-nav-sub__list">
+                <partial name="_NavLinks" model="(node.Links, false)" />
+                @foreach (var child in node.Children)
+                {
+                    <partial name="_NavNode" model="(child, level + 1, Model.Position)" />
+                }
+            </ul>
+        </details>
+    </li>
+}

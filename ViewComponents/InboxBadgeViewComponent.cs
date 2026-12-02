@@ -10,6 +10,8 @@ namespace ClubGear.ViewComponents;
 /// One counter for the whole substrate — notifications, chats and plugin threads alike — which is
 /// the visible payoff of not building two messaging systems.
 /// </remarks>
+public sealed record InboxBadgeViewModel(int Unread, string CssClass);
+
 public sealed class InboxBadgeViewComponent : ViewComponent
 {
     private readonly IMessageService _messageService;
@@ -21,7 +23,8 @@ public sealed class InboxBadgeViewComponent : ViewComponent
         _currentMember = currentMember;
     }
 
-    public async Task<IViewComponentResult> InvokeAsync()
+    /// <param name="cssClass">The link's class: "nav-link" in the bar, "dropdown-item" inside a dropdown.</param>
+    public async Task<IViewComponentResult> InvokeAsync(string cssClass = "nav-link")
     {
         var memberId = await _currentMember.GetMemberIdAsync(UserClaimsPrincipal);
 
@@ -29,6 +32,6 @@ public sealed class InboxBadgeViewComponent : ViewComponent
             ? 0
             : await _messageService.UnreadCountAsync(memberId.Value);
 
-        return View(unread);
+        return View(new InboxBadgeViewModel(unread, cssClass));
     }
 }

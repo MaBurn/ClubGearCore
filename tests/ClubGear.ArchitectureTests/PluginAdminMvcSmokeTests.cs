@@ -240,7 +240,7 @@ public sealed class PluginAdminMvcSmokeTests
         public Func<string, bool, CancellationToken, Task<PluginUninstallResult>> OnUninstall { get; set; }
             = (_, _, _) => Task.FromResult(new PluginUninstallResult(true, "uninstalled", "Plugin wurde deinstalliert."));
 
-        public Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, CancellationToken ct = default)
+        public Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, string? actor = null, CancellationToken ct = default)
             => OnUninstall(moduleId, removeData, ct);
     }
 }

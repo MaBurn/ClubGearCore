@@ -72,8 +72,8 @@ SeedAsync()
 | `FamilyMembership` | INTEGER | ✓ | DEFAULT 0 | Familienmitgliedschaft |
 | `MembershipDiscount` | INTEGER | | | Rabatt in % |
 | `MainMemberId` | INTEGER | | FK → Members.Id | Hauptmitglied (Familienmitglieder) |
-| `NotifyViaEmail` | INTEGER | ✓ | DEFAULT 0 | E-Mail-Benachrichtigung aktiv |
-| `NotifyViaMatrix` | INTEGER | ✓ | DEFAULT 0 | Matrix-Benachrichtigung aktiv |
+| `NotifyViaEmail` | INTEGER | ✓ | DEFAULT 0 | **Stillgelegt (K-02), Spalte bleibt.** Nicht mehr auf `Member.cs`, nur noch als Shadow-Property gemappt, damit INSERTs auf alten `NOT NULL`-Spalten ohne Default funktionieren. `0` wurde einmalig in die E-Mail-Basiszeile von `MemberNotificationPreferences` übernommen. |
+| `NotifyViaMatrix` | INTEGER | ✓ | DEFAULT 0 | **Stillgelegt (K-02), Spalte bleibt.** Shadow-Property wie `NotifyViaEmail`; ohne Nachfolger in Core (Matrix ist Plugin-Sache). |
 | `DataprivacyAccepted` | INTEGER | ✓ | DEFAULT 0 | DSGVO-Zustimmung |
 | `NewsletterConsent` | INTEGER | ✓ | DEFAULT 0 | Newsletter-Einwilligung |
 | `ProfileImagePath` | TEXT(255) | | | Pfad zum Profilbild |
@@ -158,6 +158,28 @@ MemberMetadataValues speichern die konkreten Werte zu den Feldern einer Mitglied
 Die Hierarchie im Mitgliederindex wird zur Laufzeit aus diesen `MemberReference`-Werten abgeleitet; es gibt bewusst keine separate Parent/Child-Tabelle.
 
 Mehr Details: [Core Membership Hierarchy](core-membership-hierarchy.md).
+
+### MemberNotificationPreferences
+
+**EF-Mapping:** `ApplicationDbContext.MemberNotificationPreferences`
+**Entity:** `Models/MemberNotificationPreference.cs`
+**Schritt:** `Data/Migrations/202611180101_AddPluginNotifications.cs` (CORE-04, K-02)
+
+Die Wahl eines Mitglieds, über welche zusätzlichen Kanäle (neben dem immer aktiven Posteingang) es eine Plugin-Benachrichtigungsart erhält. Gepflegt nur vom Mitglied selbst unter `/SelfService/Notifications`.
+
+| Spalte | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `Id` | INTEGER | ✓ | PK |
+| `MemberId` | INTEGER | ✓ | FK → Members.Id (Cascade Delete) |
+| `SourceModuleId` | TEXT | ✓ | Modul-ID des Plugins, `*` für die Basiszeile |
+| `Kind` | TEXT | ✓ | Deklarierte Benachrichtigungsart, `*` für die Basiszeile |
+| `Channel` | TEXT | ✓ | Opake Kanal-ID (`email`; nie `inapp`) |
+| `Enabled` | INTEGER | ✓ | Kanal an/aus |
+| `UpdatedAtUtc` | TEXT | ✓ | Letzte Änderung |
+
+**Indizes:** UNIQUE `(MemberId, SourceModuleId, Kind, Channel)`, `(SourceModuleId)`.
+
+Auflösung pro Kanal: exakte Zeile, sonst Basiszeile `('*', '*')`, sonst die Default-Kanäle der Art. Der Schritt legt die Tabelle an und befüllt sie nur in genau diesem Lauf einmalig mit einer Basiszeile `('*', '*', 'email', 0)` für jedes Mitglied mit `NotifyViaEmail = 0`; eine neue Datenbank (Tabelle schon durch EnsureCreated vorhanden) wird nicht befüllt.
 
 ---
 

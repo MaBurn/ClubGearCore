@@ -75,6 +75,7 @@ public sealed class MessageService : IMessageService
         string body,
         string authorKind = MessageAuthorKinds.System,
         int? authorMemberId = null,
+        string? linkUrl = null,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(body);
@@ -111,6 +112,7 @@ public sealed class MessageService : IMessageService
             AuthorKind = authorKind,
             AuthorMemberId = authorKind == MessageAuthorKinds.Member ? authorMemberId : null,
             Body = body,
+            LinkUrl = linkUrl,
             CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
         };
 

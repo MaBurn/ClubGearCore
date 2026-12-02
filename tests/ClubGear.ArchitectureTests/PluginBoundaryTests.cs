@@ -36,6 +36,18 @@ public sealed class PluginBoundaryTests
         Assert.Same(typeof(IPluginModule).Assembly, typeof(IPluginMigration).Assembly);
         Assert.Same(typeof(IPluginModule).Assembly, typeof(IPluginDataStore).Assembly);
         Assert.Same(typeof(IPluginModule).Assembly, typeof(IPluginMigrationContext).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginNotificationKind).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginNotificationChannels).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(IPluginNotificationFacade).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginNotificationRequest).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginNotificationLink).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginNotificationPriority).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginNotificationResult).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginNotificationStatus).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(IPluginRoleFacade).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginRoleOption).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(IPluginMemberSearch).Assembly);
+        Assert.Same(typeof(IPluginModule).Assembly, typeof(PluginMemberOption).Assembly);
 
         var propertyTypes = typeof(IPluginHostContext)
             .GetProperties()
@@ -46,6 +58,9 @@ public sealed class PluginBoundaryTests
         Assert.Contains(typeof(IPluginMemberReader), propertyTypes);
         Assert.Contains(typeof(IPluginMemberActionFacade), propertyTypes);
         Assert.Contains(typeof(IPluginDataStore), propertyTypes);
+        Assert.Contains(typeof(IPluginNotificationFacade), propertyTypes);
+        Assert.Contains(typeof(IPluginRoleFacade), propertyTypes);
+        Assert.Contains(typeof(IPluginMemberSearch), propertyTypes);
     }
 
     [Fact]

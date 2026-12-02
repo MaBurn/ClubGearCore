@@ -134,7 +134,7 @@ public sealed class PluginAdminController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(string moduleId, bool removeData, CancellationToken cancellationToken = default)
     {
-        var result = await _pluginUninstallService.UninstallAsync(moduleId, removeData, cancellationToken);
+        var result = await _pluginUninstallService.UninstallAsync(moduleId, removeData, User.Identity?.Name, cancellationToken);
         SetTempDataFeedback(result.Success
             ? ActionFeedbackViewModel.Success(result.Message)
             : ActionFeedbackViewModel.Error(result.Message));

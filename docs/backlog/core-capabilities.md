@@ -29,26 +29,39 @@ host" reasoning no longer decides the question.
 | ID | Title | Status | Priority | Owner | Source | Classification rationale | Evidence |
 |---|---|---|---|---|---|---|---|
 | CORE-01 | Organisation structure and sub-units | `open` | **P0** | `core` | TodoFeatures, `P0-OrganizationStructure` | R8: members, roles, events and inventory all need assigning to a unit — the host needs it and so do several plugins. | `Data/ApplicationDbContext.cs:14-30`, `Models/MembershipType.cs`, `Models/AppPermission.cs` |
-| CORE-02 | Secure file and media storage | `open` | **P0** | `core` | TodoFeatures, `P0-SecureFileStorage` | R3: local storage is the core **default**, and a storage plugin must be able to supersede and disable it. | `Services/Abstractions/IProfileImageStorageService.cs:3,5,11`, `Services/Core/ProfileImageStorageService.cs` |
-| CORE-04 | Notification inbox, status and preferences | `partial` | P1 | `core` | TodoFeatures, `P0-NotificationInbox`, proposal-2026-08 | R1: the inbox, recipient resolution and delivery are the capability; every vendor channel is a plugin. | `Models/Messaging.cs:30,53,74`, `Services/Abstractions/IMessageService.cs:13`, `58c7988`, `d89d29b` |
+| CORE-02 | Secure file and media storage | `delivered` | **P0** | `core` | TodoFeatures, `P0-SecureFileStorage` | R3: local storage is the core **default**, and a storage plugin must be able to supersede and disable it. | `Services/Abstractions/IProfileImageStorageService.cs:3,5,11`, `Services/Core/ProfileImageStorageService.cs` |
+| CORE-04 | Notification inbox, status and preferences | `partial` | P1 | `core` | TodoFeatures, `P0-NotificationInbox`, proposal-2026-08 | R1: the inbox, recipient resolution and delivery are the capability; every vendor channel is a plugin. | `Models/Messaging.cs:30,53,74`, `Services/Abstractions/IMessageService.cs:13`, `58c7988`, `d89d29b` **2026-11-19:** consumers RentalTool K-02 (notify a member id, also from a background job with no member signed in) and K-03 (plugin conversation facade per module id and business key), Redaktion (notify facade). K-02 runs next as contract 1.19.0 (WIP `crispy/core-04-k02-wip`). |
 | CORE-05 | Versioned templates and communication events | `partial` | **P0** | `core` | TodoFeatures, `P0-VersionedTemplates` | R2: there is exactly one template system and it is central; no plugin ships a second renderer. | `Services/Abstractions/ITemplateRenderer.cs:3,5`, `Services/Core/SimpleTemplateRenderer.cs:5,17-19`, `Services/Abstractions/IMessageComposer.cs:3,5` |
-| CORE-06 | Generic workflow and state-machine foundation | `open` | P1 | `core` | TodoFeatures, `P1-WorkflowEngine` | R4: one generic engine in the core; every concrete workflow is declared by a plugin. | `Data/ApplicationDbContext.cs:14-30`, `Contracts/Plugin/IPluginMigration.cs:3,7,11,16,33` |
-| CORE-07 | Calendar and event base model | `open` | P1 | `core` | TodoFeatures, `P1-CalendarAndEvents` | R1: events, recurrence and participation are the capability; CalDAV/Nextcloud synchronisation is the vendor binding. | `Data/ApplicationDbContext.cs:14-30` |
+| CORE-06 | Generic workflow and state-machine foundation | `open` | P1 | `core` | TodoFeatures, `P1-WorkflowEngine` | R4: one generic engine in the core; every concrete workflow is declared by a plugin. | `Data/ApplicationDbContext.cs:14-30`, `Contracts/Plugin/IPluginMigration.cs:3,7,11,16,33` **2026-11-19:** consumer RentalTool K-12. |
+| CORE-07 | Calendar and event base model | `open` | P1 | `core` | TodoFeatures, `P1-CalendarAndEvents` | R1: events, recurrence and participation are the capability; CalDAV/Nextcloud synchronisation is the vendor binding. | `Data/ApplicationDbContext.cs:14-30` **2026-11-19:** consumer RentalTool K-09. |
 | CORE-08 | Family and household relationships | `partial` | P1 | `core` | TodoFeatures, `P1-FamilyRelationships` | R8: membership, self-service and more than one plugin read the relationship — the host needs it and two independent consumers need it. | `Models/Member/MemberHierarchyViewModel.cs:13-19,25`, `Models/MemberMetadataValue.cs` |
 | CORE-09 | API keys and service accounts — extract into a plugin | `partial` | P2 | `core` | TodoFeatures, `7c3f802`, user decision 2026-09-01 | R1 + R6: a token scheme for external clients is a binding a plugin can own; the cookie boundary it boots behind cannot be. | `Services/Authorization/ApiKeyAuthenticationHandler.cs:45`, `Program.cs:61,82`, `docs/api-keys.md:72,77,81` |
 | CORE-10 | Branding and navigation | `open` | P2 | `core` | TodoFeatures | R8: only the host can carry the brand and merge every navigation entry, core and plugin alike. | `Services/Abstractions/IPluginNavEntryService.cs`, `Contracts/Plugin/PluginNavEntry.cs`, `Models/SystemConfigEntry.cs` |
 | CORE-11 | Translation management | `open` | P2 | `core` | TodoFeatures | R8: the host itself needs it — core pages, the admin area and plugin navigation must all resolve through one catalogue. | `Views/SelfService/Profile.cshtml:214`, `Views/Members/Edit.cshtml:370` |
 | CORE-12 | Operations, audit and changelog views | `partial` | P3 | `core` | TodoFeatures | R8: operational data and the list of installed versions belong to the host; no plugin can see across all of them. | `Services/Abstractions/IAuditLogService.cs`, `Services/Abstractions/IEventLogService.cs`, `Models/AuditLogEntry.cs`, `Models/SystemEventLog.cs` |
 | CORE-26 | Local-unit radius search and export | `open` | P2 | `core` | proposal-2026-08 retained legacy feature | R1/R8: it queries the core organisation/member model and is useful independently of any vendor integration. | `docs/architecture/proposal-2026-08/DECISIONS.md:98-100`, `docs/architecture/proposal-2026-08/research/01-clubmanager-inventory.md:27-37` |
+| CORE-35 | Server-side validation of non-file schema fields | `open` | P2 | `core` | CORE-02 design, 2026-11-18 | R8: the host renders every generic command form, so the host is the one place that can enforce the declared constraints for all plugins. | `Services/Core/PluginPageService.cs` (`ExecuteCommandAsync` validates File fields only), `Contracts/Plugin/PluginSchemaContracts.cs` (`PluginFieldSchemaConstraint`) |
 | CHAT-01 | Internal messages and chat | `superseded` | — | `core` | TodoFeatures `:83`, proposal-2026-08 `DECISIONS.md:123-145` | R1: the chat capability shipped in the core on the message substrate; a Matrix or other external binding is a service plugin. | `docs/architecture/proposal-2026-08/DECISIONS.md:123-145`, `Models/Messaging.cs:30,53,74`, `58c7988`, `d89d29b` |
 
-Thirteen entries: twelve `CORE-xx` capabilities plus the corrected `CHAT-01` record. No ID defined on
+Fourteen entries: thirteen `CORE-xx` capabilities plus the corrected `CHAT-01` record. No ID defined on
 this page is defined in `core-platform.md` or `plugins.md`. `CHAT-01` carries no priority because a
 superseded item schedules nothing; it is kept so the reasoning stays findable.
 
 ## CORE-02 — Secure file and media storage
 
-**Status `open` · Priority P0 · Owner `core`.**
+**Status `delivered` · Priority P0 · Owner `core`.**
+
+**Delivered 2026-11-18** as plugin contract 1.17.0 (`MinimumSupported` stays 1.13.0), both halves
+below: `Services/Abstractions/IFileStorageService.cs` with `Services/Core/FileStorageService.cs`
+and `LocalFileStorageBackend.cs` (host limits, content check, random references, recorded backend,
+`storage.blob` provider selection through CORE-14), the `File` field type and upload endpoint on
+generic page commands, authorized delivery at `/plugin-files/{reference}` with the owning plugin's
+`CanReadFileAsync` deciding every read, file columns on plugin page lists and details, and
+`context.Files` for plugin-side deletion. Disable and uninstall keep files; uninstall with data
+deletion removes them and audits `plugin.data.deleted`. The rules are in
+[`../plugin-contract.md`](../plugin-contract.md), section 1.17.0. Consumers adopt it as recorded in
+[`plugins.md`](plugins.md). **Not built:** validation of non-file fields (CORE-35), and
+`IProfileImageStorageService` still stores profile images on its own path.
 
 There is no general file service at HEAD. The only storage abstraction is single-purpose:
 `IProfileImageStorageService` (`Services/Abstractions/IProfileImageStorageService.cs:3`) saves a
@@ -89,7 +102,16 @@ documents, NEWS-01 attachments. Without this half, CORE-02 does not unblock any 
 - `d89d29b` — *member inbox over the message substrate*. `Controllers/Messages/Messages_Controller.cs`
   renders one inbox with one unread badge for notifications, chats and plugin threads alike.
 
-**Open residue**, and it is narrow but real:
+**Residue items 1–3 delivered 2026-11-20 (K-02, plugin contract 1.19.0).** Plugins declare
+notification kinds and notify members through `IPluginHostContext.Notifications`; the inbox always
+receives them, and extra channels follow the member's per-kind choice in
+`MemberNotificationPreferences` (keyed by registered channel id, exact choice, then baseline, then
+the kind's default; `IMemberNotificationPreferenceService`). E-mail is sent with the priority
+header and correlated to the inbox message. `NotifyViaEmail` and `NotifyViaMatrix` are retired from
+the model (columns kept for old databases). **Still open:** notification kinds and templates for the
+core's own notifications, which belong to CORE-05; read-back from channel providers is CORE-13.
+
+The residue as recorded before K-02, kept for reference:
 
 1. **Channel preferences do not exist.** The word "preference" appears nowhere in `Services/`,
    `Models/` or `Controllers/`. `NotificationService.NotifyAsync` resolves the channel from the
@@ -292,6 +314,20 @@ The architecture decision explicitly retained the legacy local-unit radius searc
 received a canonical item. Build it after CORE-01: authorised users search members or units within
 a radius and export the same filtered result. Location data, privacy scope, permission boundaries
 and export auditing must be decided in the CORE-01 model rather than copied from Clubmanager.
+
+## CORE-35 — Server-side validation of non-file schema fields
+
+**Status `open` · Priority P2 · Owner `core`.**
+
+Since CORE-02 the host validates File fields of a page command itself (declared key, required,
+count, size, content-derived type) before anything reaches the plugin. Every other field type is
+still checked only in the browser: `Required`, `Min`/`Max`, `MinLength`/`MaxLength`,
+`RegexPattern` and `DateMin`/`DateMax` from `PluginFieldSchemaConstraint` are attributes on the
+rendered inputs, and a hand-crafted request skips them. Plugins must validate their own arguments
+until this lands. Enforcing the constraints in `PluginPageService.ExecuteCommandAsync` changes
+behaviour for every compiled plugin (for example the regex dialect differs between JavaScript and
+.NET), so it needs its own decision on compatibility and error codes; it was left out of CORE-02
+because upload does not depend on it.
 
 ## CHAT-01 — Internal messages and chat
 

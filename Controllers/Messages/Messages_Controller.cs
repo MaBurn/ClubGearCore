@@ -86,7 +86,7 @@ public sealed class MessagesController : Controller
 
         try
         {
-            await _messageService.PostAsync(threadId, body.Trim(), MessageAuthorKinds.Member, memberId.Value, ct);
+            await _messageService.PostAsync(threadId, body.Trim(), MessageAuthorKinds.Member, memberId.Value, ct: ct);
         }
         catch (MessagingException ex)
         {
@@ -102,4 +102,12 @@ public sealed record MessagesIndexViewModel(
     bool IncludeClosed,
     bool MemberLinked);
 
-public sealed record MessageThreadViewModel(MessageThreadDetail Detail, int CurrentMemberId);
+public sealed record MessageThreadViewModel(MessageThreadDetail Detail, int CurrentMemberId)
+{
+    /// <summary>
+    /// CORE-04 (K-02). Only a host-built plugin page path becomes an "Öffnen" link; anything else
+    /// stored in <see cref="Message.LinkUrl"/> is never rendered.
+    /// </summary>
+    public static bool ShowsLink(Message message)
+        => message.LinkUrl?.StartsWith("/plugin-pages/", StringComparison.Ordinal) == true;
+}

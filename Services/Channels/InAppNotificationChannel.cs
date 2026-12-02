@@ -40,6 +40,8 @@ public class InAppNotificationChannel : INotificationChannel
 
     public string ChannelName => Name;
 
+    public string DisplayName => "Posteingang";
+
     public async Task<NotificationResult> SendAsync(
         NotificationMessage message,
         CancellationToken cancellationToken = default)
@@ -50,7 +52,11 @@ public class InAppNotificationChannel : INotificationChannel
         {
             // Failing is the point. A silent success here is how a notification disappears.
             const string error = "Kein Mitglied zu diesem Empfänger gefunden; die Nachricht hat keinen Posteingang.";
-            _logger.LogWarning("InApp-Zustellung an {Recipient} nicht möglich: {Error}", message.Recipient, error);
+            _logger.LogWarning(
+                "Zustellung über {Channel} nicht möglich: {Error} (Zustellung {DeliveryId})",
+                ChannelName,
+                error,
+                message.DeliveryId);
             return new NotificationResult(false, ChannelName, message.Recipient, error);
         }
 
@@ -58,23 +64,33 @@ public class InAppNotificationChannel : INotificationChannel
             MessageThreadKinds.Notification,
             message.Subject,
             [new MessageParticipantSpec(memberId.Value, CanPost: false)],
+            sourceModuleId: message.SourceModuleId,
             correlationId: message.CorrelationId,
             ct: cancellationToken);
 
-        await _messageService.PostAsync(
+        var posted = await _messageService.PostAsync(
             thread.Id,
             message.Body,
             MessageAuthorKinds.System,
+            linkUrl: message.LinkUrl,
             ct: cancellationToken);
 
-        return new NotificationResult(true, ChannelName, message.Recipient);
+        return new NotificationResult(true, ChannelName, message.Recipient, MessageId: posted.Id);
     }
 
     private async Task<int?> ResolveMemberIdAsync(NotificationMessage message, CancellationToken ct)
     {
-        if (message.Metadata is not null
+        // MemberId, then the metadata key, then the address.
+        int? explicitId = message.MemberId;
+        if (explicitId is null
+            && message.Metadata is not null
             && message.Metadata.TryGetValue(MemberIdMetadataKey, out var raw)
-            && int.TryParse(raw, out var explicitId))
+            && int.TryParse(raw, out var parsed))
+        {
+            explicitId = parsed;
+        }
+
+        if (explicitId is not null)
         {
             var exists = await _dbContext.Members.AsNoTracking().AnyAsync(m => m.Id == explicitId, ct);
             return exists ? explicitId : null;

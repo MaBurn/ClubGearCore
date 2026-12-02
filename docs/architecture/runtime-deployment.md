@@ -35,8 +35,8 @@ Fuer lokale `dotnet run`-Starts ist `UseAppHost=false` gesetzt. Dadurch startet 
 Falls ein bereits gebautes Binary oder native Abhaengigkeiten wie `libe_sqlite3.dylib` dennoch mit `com.apple.quarantine` markiert wurden, hilft lokal:
 
 ```bash
-xattr -dr com.apple.quarantine bin/Debug/net8.0
-find bin/Debug/net8.0 -type f \( -name 'ClubGear' -o -name '*.dylib' \) -print0 \
+xattr -dr com.apple.quarantine bin/Debug/net10.0
+find bin/Debug/net10.0 -type f \( -name 'ClubGear' -o -name '*.dylib' \) -print0 \
   | xargs -0 -I{} codesign --force --sign - '{}'
 ```
 
@@ -131,8 +131,8 @@ docker run -p 8080:80 \
 ```
 
 Das `Dockerfile` verwendet einen **Multi-Stage-Build**:
-1. `mcr.microsoft.com/dotnet/sdk:8.0` — Restore + Build + Publish
-2. `mcr.microsoft.com/dotnet/aspnet:8.0` — Runtime-Image (kein SDK-Overhead)
+1. `mcr.microsoft.com/dotnet/sdk:10.0` — Restore + Build + Publish
+2. `mcr.microsoft.com/dotnet/aspnet:10.0` — Runtime-Image (kein SDK-Overhead)
 
 ---
 

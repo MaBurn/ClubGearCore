@@ -64,6 +64,12 @@ public class Message
 
     public string Body { get; set; } = string.Empty;
 
+    /// <summary>
+    /// CORE-04 (K-02). A host-built link to the originating plugin's page, shown as "Öffnen" in the
+    /// inbox. Only <c>/plugin-pages/</c> paths are ever rendered.
+    /// </summary>
+    public string? LinkUrl { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 

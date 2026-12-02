@@ -91,16 +91,16 @@
             <dd class="col-sm-9">@Model.PhoneNumber</dd>
 
             <dt class="col-sm-3">Beigetreten</dt>
-            <dd class="col-sm-9">@Model.JoinedAt.ToLocalTime().ToString("dd.MM.yyyy")</dd>
+            <dd class="col-sm-9">@(ClubGear.Services.Core.ClubTime.Format(Model.JoinedAt, "dd.MM.yyyy"))</dd>
 
             <dt class="col-sm-3">Eintritt (Legacy)</dt>
-            <dd class="col-sm-9">@(Model.Joined?.ToLocalTime().ToString("dd.MM.yyyy") ?? "-")</dd>
+            <dd class="col-sm-9">@(ClubGear.Services.Core.ClubTime.Format(Model.Joined, "dd.MM.yyyy") ?? "-")</dd>
 
             <dt class="col-sm-3">Austritt</dt>
-            <dd class="col-sm-9">@(Model.Leaved?.ToLocalTime().ToString("dd.MM.yyyy") ?? "-")</dd>
+            <dd class="col-sm-9">@(ClubGear.Services.Core.ClubTime.Format(Model.Leaved, "dd.MM.yyyy") ?? "-")</dd>
 
             <dt class="col-sm-3">Letzte Aenderung</dt>
-            <dd class="col-sm-9">@(Model.LastUpdated?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "-")</dd>
+            <dd class="col-sm-9">@(ClubGear.Services.Core.ClubTime.Format(Model.LastUpdated, "dd.MM.yyyy HH:mm") ?? "-")</dd>
 
             <dt class="col-sm-3">Status</dt>
             <dd class="col-sm-9">@(Model.IsActive ? "Aktiv" : "Inaktiv")</dd>
@@ -111,12 +111,6 @@
                 <span class="badge bg-info">@(string.Equals(Model.MembershipType?.Key, "Familie", StringComparison.Ordinal) ? "Familie" : "Einzelmitglied")</span>
                 <span class="badge bg-success">@(Model.DataprivacyAccepted ? "Datenschutz ok" : "Datenschutz offen")</span>
                 <span class="badge bg-warning text-dark">@(Model.NewsletterConsent ? "Newsletter ja" : "Newsletter nein")</span>
-            </dd>
-
-            <dt class="col-sm-3">Kommunikation</dt>
-            <dd class="col-sm-9">
-                <span class="badge bg-primary">@(Model.NotifyViaEmail ? "E-Mail" : "Keine E-Mail")</span>
-                <span class="badge bg-dark">@(Model.NotifyViaMatrix ? "Matrix" : "Keine Matrix")</span>
             </dd>
 
             <dt class="col-sm-3">Zusatzdaten</dt>

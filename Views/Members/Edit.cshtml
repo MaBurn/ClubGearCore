@@ -207,7 +207,7 @@
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label asp-for="Email" class="form-label">
-                                    E-Mail@Html.Raw(ClubGear.Services.Core.MemberEmailBadge.Html(Model))
+                                    E-Mail@(Html.Raw(ClubGear.Services.Core.MemberEmailBadge.Html(Model)))
                                 </label>
                                 <input asp-for="Email" class="form-control" type="email" />
                                 <span asp-validation-for="Email" class="text-danger"></span>
@@ -348,7 +348,7 @@
 
                 <div class="card shadow-sm mb-3">
                     <div class="card-body">
-                        <h5 class="card-title mb-3"><i class="bi bi-shield-check text-primary me-1"></i>Datenschutz und Benachrichtigung</h5>
+                        <h5 class="card-title mb-3"><i class="bi bi-shield-check text-primary me-1"></i>Datenschutz und Newsletter</h5>
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <div class="form-check">
@@ -358,16 +358,6 @@
                                 <div class="form-check mt-2">
                                     <input asp-for="NewsletterConsent" class="form-check-input" />
                                     <label asp-for="NewsletterConsent" class="form-check-label">Newsletter-Einwilligung</label>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-check">
-                                    <input asp-for="NotifyViaEmail" class="form-check-input" />
-                                    <label asp-for="NotifyViaEmail" class="form-check-label">Benachrichtigung per E-Mail</label>
-                                </div>
-                                <div class="form-check mt-2">
-                                    <input asp-for="NotifyViaMatrix" class="form-check-input" />
-                                    <label asp-for="NotifyViaMatrix" class="form-check-label">Benachrichtigung via Matrix</label>
                                 </div>
                             </div>
                         </div>

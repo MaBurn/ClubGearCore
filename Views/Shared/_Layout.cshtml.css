@@ -77,6 +77,6 @@ button.accept-policy {
 }
 
 .cg-main-shell ::deep .cg-panel {
-  border: 1px solid var(--cg-panel-border, #e6e8eb);
+  border: 1px solid var(--cg-panel-border, #E5E7EB);
   border-radius: 0.5rem;
 }

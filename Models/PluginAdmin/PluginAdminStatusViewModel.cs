@@ -1,3 +1,5 @@
+using ClubGear.Plugin.Contracts;
+
 namespace ClubGear.Models.PluginAdmin;
 
 public sealed record PluginAdminStatusViewModel(
@@ -27,4 +29,8 @@ public sealed record PluginAdminStatusViewModel(
     int AppliedMigrationCount,
     int NavEntryCount,
     int AuditSinkCount,
-    int BackgroundJobRunningCount);
+    int BackgroundJobRunningCount)
+{
+    // CORE-04. Init-only so existing positional callers stay valid.
+    public IReadOnlyList<PluginNotificationKind> NotificationKinds { get; init; } = Array.Empty<PluginNotificationKind>();
+}

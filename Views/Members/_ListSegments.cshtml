@@ -94,7 +94,7 @@
                                 </div>
                                 <div>
                                     <dt>Seit</dt>
-                                    <dd>@member.JoinedAt.ToLocalTime().ToString("dd.MM.yyyy")</dd>
+                                    <dd>@(ClubGear.Services.Core.ClubTime.Format(member.JoinedAt, "dd.MM.yyyy"))</dd>
                                 </div>
                                 @foreach (var metadataValue in ResolveMetadataValues(member))
                                 {

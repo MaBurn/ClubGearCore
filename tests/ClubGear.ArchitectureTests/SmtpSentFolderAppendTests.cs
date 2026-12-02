@@ -76,6 +76,24 @@ public sealed class SmtpSentFolderAppendTests : IDisposable
         Assert.True(imap.AppendAttempted);
     }
 
+    [Theory]
+    [InlineData("high", true)]
+    [InlineData("normal", false)]
+    [InlineData(null, false)]
+    public async Task Send_Sets_The_High_Priority_Header_Only_For_High_Priority(string? priority, bool expectHigh)
+    {
+        var channel = CreateChannel(new RecordingImapMailboxService(), appendSentEnabled: false, imapHost: string.Empty);
+        var metadata = priority is null ? null : new Dictionary<string, string> { ["priority"] = priority };
+
+        var result = await channel.SendAsync(
+            new NotificationMessage("member@example.org", "Erinnerung", "<p>Hallo</p>", SmtpEmailNotificationChannel.Name, Metadata: metadata));
+
+        Assert.True(result.Success);
+        var mail = await MimeMessage.LoadAsync(Assert.Single(Directory.GetFiles(_pickupDirectory, "*.eml")));
+        Assert.Equal(expectHigh ? MessagePriority.Urgent : MessagePriority.Normal, mail.Priority);
+        Assert.Equal(expectHigh ? XMessagePriority.Highest : XMessagePriority.Normal, mail.XPriority);
+    }
+
     private SmtpEmailNotificationChannel CreateChannel(IImapMailboxService imap, bool appendSentEnabled, string imapHost)
     {
         var config = new FakeSystemConfigService

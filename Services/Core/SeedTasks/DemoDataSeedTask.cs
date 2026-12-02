@@ -195,7 +195,6 @@ public class DemoDataSeedTask : ISeedTask
                 IsVerified = true,
                 IsDeceased = demo.IsDeceased,
                 DataprivacyAccepted = true,
-                NotifyViaEmail = demo.Parent is null,
                 NewsletterConsent = demo.JoinedYearsAgo % 2 == 0,
                 JoinedAt = joined,
                 Joined = joined,

@@ -5,12 +5,7 @@
 }
 
 <div class="cg-page cg-page--role-permissions" data-page="role-permissions">
-    <section class="cg-page-section cg-page-header d-flex flex-wrap justify-content-between align-items-start gap-3">
-        <div>
-            <h1 class="h3 mb-1">Berechtigungen</h1>
-            <p class="text-muted mb-0">Rollenzuweisungen fuer alle Berechtigungen verwalten.</p>
-        </div>
-    </section>
+    <partial name="_AdminPageHeader" model='"Rollenzuweisungen für alle Berechtigungen verwalten."' />
 
     @if (Model.Feedback is not null)
     {

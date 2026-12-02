@@ -133,7 +133,7 @@
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label">Zuletzt aktualisiert</label>
-                                    <input class="form-control bg-light" value="@(Model.LastUpdated?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "-")" readonly />
+                                    <input class="form-control bg-light" value="@(ClubGear.Services.Core.ClubTime.Format(Model.LastUpdated, "dd.MM.yyyy HH:mm") ?? "-")" readonly />
                                 </div>
                             </div>
                         </div>

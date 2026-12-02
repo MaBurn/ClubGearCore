@@ -395,6 +395,7 @@ public sealed class ExternalLoginServiceTests : IAsyncDisposable
         var result = await service.HandleCallbackAsync();
 
         Assert.Equal(ExternalLoginStatus.NoLinkedMember, result.Status);
+        Assert.Equal("Das verknüpfte Mitglied hat kein ClubGear-Benutzerkonto.", result.ErrorMessage);
     }
 
     [Fact]
@@ -477,6 +478,7 @@ public sealed class ExternalLoginServiceTests : IAsyncDisposable
         var result = await service.HandleCallbackAsync();
 
         Assert.Equal(ExternalLoginStatus.ProviderError, result.Status);
+        Assert.Equal("Die Angaben des Identity Providers konnten nicht übernommen werden.", result.ErrorMessage);
     }
 
     [Fact]
@@ -510,6 +512,7 @@ public sealed class ExternalLoginServiceTests : IAsyncDisposable
         var result = await service.HandleCallbackAsync();
 
         Assert.Equal(ExternalLoginStatus.ProviderError, result.Status);
+        Assert.Equal("Dieser Identity Provider ist nicht aktiviert.", result.ErrorMessage);
     }
 
     // ------------------------------------------------------------------
@@ -528,6 +531,7 @@ public sealed class ExternalLoginServiceTests : IAsyncDisposable
         var result = await svc.HandleCallbackAsync();
 
         Assert.Equal(ExternalLoginStatus.ProviderError, result.Status);
+        Assert.Equal("Der Identity Provider hat keine Anmeldedaten geliefert.", result.ErrorMessage);
         Assert.Equal(1, session.ClearCalls);
     }
 
@@ -545,6 +549,7 @@ public sealed class ExternalLoginServiceTests : IAsyncDisposable
         var result = await service.HandleCallbackAsync();
 
         Assert.Equal(ExternalLoginStatus.InternalError, result.Status);
+        Assert.Equal("Die vorläufige Sitzung der externen Anmeldung konnte nicht beendet werden.", result.ErrorMessage);
         Assert.Null(session.ApplicationUserId);
     }
 
@@ -579,6 +584,7 @@ public sealed class ExternalLoginServiceTests : IAsyncDisposable
         var result = await service.HandleCallbackAsync();
 
         Assert.Equal(ExternalLoginStatus.InternalError, result.Status);
+        Assert.Equal("Die Anmeldung bei ClubGear konnte nicht abgeschlossen werden.", result.ErrorMessage);
     }
 
     // ------------------------------------------------------------------

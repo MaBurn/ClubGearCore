@@ -1,0 +1,16 @@
+@model ClubGear.Models.LegalPageViewModel
+@{
+    ViewData["Title"] = Model.Title;
+}
+
+<h1>@Model.Title</h1>
+
+@if (string.IsNullOrWhiteSpace(Model.Text))
+{
+    <p class="text-muted">Hier ist noch kein Text hinterlegt.</p>
+}
+else
+{
+    @* Plain text, HTML-encoded; line breaks are kept. *@
+    <div style="white-space: pre-line;">@Model.Text</div>
+}

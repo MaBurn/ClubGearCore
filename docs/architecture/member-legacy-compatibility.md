@@ -40,8 +40,8 @@ Fehlende Basisspalten werden automatisch per ALTER TABLE ergaenzt, unter anderem
 - MembershipDiscount
 - FamilyMembership
 - MainMemberId
-- NotifyViaEmail
-- NotifyViaMatrix
+- NotifyViaEmail (stillgelegt seit K-02, Spalte bleibt; siehe unten)
+- NotifyViaMatrix (stillgelegt seit K-02, Spalte bleibt; siehe unten)
 - DataprivacyAccepted
 - NewsletterConsent
 - ProfileImagePath
@@ -145,3 +145,7 @@ Pro Modul:
 - Spalten robust aufloesen
 - Daten idempotent uebernehmen
 - Funktionalitaet in UI und Service testen
+
+## Stillgelegte Benachrichtigungs-Flags (K-02)
+
+`NotifyViaEmail` und `NotifyViaMatrix` sind seit CORE-04 (K-02) nicht mehr Teil von `Models/Member.cs` und werden in keiner Oberfläche mehr angezeigt. Die Spalten bleiben erhalten und sind nur noch als Shadow-Property gemappt, weil ältere Datenbanken sie als `NOT NULL` ohne Default angelegt haben. Ersetzt werden sie durch die Tabelle `MemberNotificationPreferences` und die Selfservice-Seite `/SelfService/Notifications`: Der Schritt `Data/Migrations/202611180101_AddPluginNotifications.cs` übernimmt einmalig jedes `NotifyViaEmail = 0` als E-Mail-Basiszeile. `NotifyViaMatrix` hat in Core keinen Nachfolger.

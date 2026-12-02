@@ -14,7 +14,7 @@
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1">
-                    <li class="breadcrumb-item"><a asp-action="Index">Plugin-Administration</a></li>
+                    <li class="breadcrumb-item"><a asp-action="Index">Plugins</a></li>
                     <li class="breadcrumb-item active" aria-current="page">@Model.DisplayName</li>
                 </ol>
             </nav>
@@ -47,7 +47,7 @@
             <div class="col-12 col-lg-6">
                 <div class="card shadow-sm h-100">
                     <div class="card-body">
-                        <h2 class="h5 card-title mb-3">Identitaet &amp; Version</h2>
+                        <h2 class="h5 card-title mb-3">Identität &amp; Version</h2>
                         <dl class="row mb-0">
                             <dt class="col-sm-5">Name</dt>
                             <dd class="col-sm-7" data-detail-field="name">@Model.DisplayName</dd>
@@ -70,11 +70,11 @@
                             <dt class="col-sm-5">Lizenz</dt>
                             <dd class="col-sm-7" data-detail-field="license">@Model.License</dd>
 
-                            <dt class="col-sm-5">Benoetigte Core-Version</dt>
+                            <dt class="col-sm-5">Benötigte Core-Version</dt>
                             <dd class="col-sm-7" data-detail-field="required-core-version">@Model.RequiredCoreVersion</dd>
 
                             <dt class="col-sm-5">Installiert am</dt>
-                            <dd class="col-sm-7" data-detail-field="installed-at">@(Model.InstalledAtUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "-")</dd>
+                            <dd class="col-sm-7" data-detail-field="installed-at">@(ClubGear.Services.Core.ClubTime.Format(Model.InstalledAtUtc, "dd.MM.yyyy HH:mm") ?? "-")</dd>
 
                             <dt class="col-sm-5">Paket-Hash</dt>
                             <dd class="col-sm-7" data-detail-field="package-hash">
@@ -125,7 +125,7 @@
                             <dt class="col-sm-5">Migrationen angewandt</dt>
                             <dd class="col-sm-7" data-detail-field="applied-migration-count">@Model.AppliedMigrationCount</dd>
 
-                            <dt class="col-sm-5">Navigations-Eintraege</dt>
+                            <dt class="col-sm-5">Navigations-Einträge</dt>
                             <dd class="col-sm-7" data-detail-field="nav-entry-count">@Model.NavEntryCount</dd>
 
                             <dt class="col-sm-5">Load-Context</dt>
@@ -164,6 +164,45 @@
                                     <span class="badge bg-light text-dark border">@permission</span>
                                 }
                             </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Notification kinds (CORE-04) -->
+            <div class="col-12 col-md-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <h2 class="h5 card-title mb-3">Benachrichtigungen</h2>
+                        @if (Model.NotificationKinds.Count == 0)
+                        {
+                            <p class="text-muted mb-0 small">Keine Benachrichtigungsarten deklariert.</p>
+                        }
+                        else
+                        {
+                            <ul class="list-unstyled mb-0" data-detail-field="notification-kinds">
+                                @foreach (var kind in Model.NotificationKinds)
+                                {
+                                    <li class="mb-2">
+                                        <div class="fw-semibold">@kind.DisplayName</div>
+                                        <div class="small text-muted"><code>@kind.Key</code></div>
+                                        <div class="small">
+                                            Standardkanäle:
+                                            @if ((kind.DefaultChannels?.Count ?? 0) == 0)
+                                            {
+                                                <span class="text-muted">nur Posteingang</span>
+                                            }
+                                            else
+                                            {
+                                                @foreach (var channel in kind.DefaultChannels!)
+                                                {
+                                                    <span class="badge bg-light text-dark border">@channel</span>
+                                                }
+                                            }
+                                        </div>
+                                    </li>
+                                }
+                            </ul>
                         }
                     </div>
                 </div>
@@ -218,7 +257,7 @@
                             var navEntries = PluginRegistryReader.GetByModuleId(Model.ModuleId)?.NavEntries;
                             if (navEntries is null || navEntries.Count == 0)
                             {
-                                <p class="text-muted">Keine Navigations-Eintraege registriert.</p>
+                                <p class="text-muted">Keine Navigations-Einträge registriert.</p>
                             }
                             else
                             {
@@ -276,7 +315,7 @@
                                                 <th>Job Key</th>
                                                 <th>Typ</th>
                                                 <th>Status</th>
-                                                <th>Letzte Ausfuehrung</th>
+                                                <th>Letzte Ausführung</th>
                                                 <th>Letzter Fehler</th>
                                             </tr>
                                         </thead>
@@ -291,7 +330,7 @@
                                                             @job.State
                                                         </span>
                                                     </td>
-                                                    <td>@(job.LastRunUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "-")</td>
+                                                    <td>@(ClubGear.Services.Core.ClubTime.Format(job.LastRunUtc, "dd.MM.yyyy HH:mm:ss") ?? "-")</td>
                                                     <td>
                                                         @if (string.IsNullOrWhiteSpace(job.LastError))
                                                         {
@@ -318,7 +357,7 @@
 
     <section class="cg-page-section">
         <div class="d-flex flex-wrap gap-2">
-            <a asp-action="Index" class="btn btn-outline-secondary">Zurueck zur Liste</a>
+            <a asp-action="Index" class="btn btn-outline-secondary">Zurück zu Plugins</a>
         </div>
     </section>
 </div>

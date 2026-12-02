@@ -176,11 +176,13 @@ internal sealed class PluginBackgroundJobRunner : IPluginBackgroundJobRunner
                 return;
             }
 
-            // Build a minimal host context. We use a service scope so downstream
-            // services can be resolved from DI if needed. The scope is disposed
-            // after the job completes.
+            // K-13. The job runs with the same host context it was constructed with: a real bridge
+            // for the system principal, built from a scope that lives as long as the job does.
+            var module = _runtimeRegistry.GetModule(entry.ModuleId)
+                ?? throw new InvalidOperationException($"Plugin '{entry.ModuleId}' ist nicht aktiv.");
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var hostContext = new NullPluginHostContext();
+            var adapter = scope.ServiceProvider.GetRequiredService<IPluginRuntimeAdapter>();
+            var hostContext = adapter.CreateBridge(module, SystemPrincipal).Host;
 
             await job.ExecuteAsync(hostContext, cancellationToken);
 
@@ -226,29 +228,5 @@ internal sealed class PluginBackgroundJobRunner : IPluginBackgroundJobRunner
 
         public PluginJobStatus ToStatus()
             => new PluginJobStatus(ModuleId, JobKey, JobType, State, LastRunUtc, LastError);
-    }
-
-    /// <summary>
-    /// Minimal no-op host context used when executing background jobs that
-    /// do not need full host services. Background jobs that require DI services
-    /// should accept them via the IServiceScopeFactory pattern and should not
-    /// depend on IPluginHostContext members beyond the interface contract.
-    /// </summary>
-    private sealed class NullPluginHostContext : IPluginHostContext
-    {
-        public IPluginMetadataFacade Metadata => throw new NotSupportedException(
-            "IPluginHostContext.Metadata is not available in the background-job host context.");
-
-        public IPluginMemberReader Members => throw new NotSupportedException(
-            "IPluginHostContext.Members is not available in the background-job host context.");
-
-        public IPluginMemberActionFacade MemberActions => throw new NotSupportedException(
-            "IPluginHostContext.MemberActions is not available in the background-job host context.");
-
-        public IPluginDataStore Persistence => throw new NotSupportedException(
-            "IPluginHostContext.Persistence is not available in the background-job host context.");
-
-        public IPluginPermissionFacade Permissions => throw new NotSupportedException(
-            "IPluginHostContext.Permissions is not available in the background-job host context.");
     }
 }

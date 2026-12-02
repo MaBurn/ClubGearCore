@@ -1,10 +1,14 @@
 using System.Runtime.Loader;
+using System.Security.Claims;
 using ClubGear.ArchitectureTests.Plugins;
+using ClubGear.Models;
 using ClubGear.Plugin.Contracts;
 using ClubGear.Services.Abstractions;
+using ClubGear.Services.Core;
 using ClubGear.Services.Plugins.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace ClubGear.ArchitectureTests;
@@ -35,9 +39,26 @@ public sealed class PluginBackgroundJobRunnerTests
     private static PluginBackgroundJobRunner BuildRunner(
         IPluginRuntimeRegistry registry,
         IHostApplicationLifetime? lifetime = null,
-        IPluginContributionActivator? activator = null)
+        IPluginContributionActivator? activator = null,
+        RecordingPermissions? permissions = null,
+        IFileStorageService? fileStorage = null)
     {
         var services = new ServiceCollection();
+        // K-13. The runner builds each job's host context from the real adapter in its scope.
+        var permissionFacade = permissions ?? new RecordingPermissions();
+        if (fileStorage is not null)
+        {
+            services.AddSingleton(fileStorage);
+        }
+
+        services.AddScoped<IPluginRuntimeAdapter>(sp => new PluginRuntimeAdapter(
+            permissionFacade,
+            new NoOpAudit(),
+            new NoOpNotifications(),
+            // Members is never touched by these jobs, so no database is needed.
+            new MemberFeatureService(null!, new NoOpAudit()),
+            NullLogger<PluginRuntimeAdapter>.Instance,
+            scopeFactory: sp.GetRequiredService<IServiceScopeFactory>()));
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         lifetime ??= new StubHostApplicationLifetime();
         activator ??= registry is StubPluginRuntimeRegistry stub
@@ -242,6 +263,79 @@ public sealed class PluginBackgroundJobRunnerTests
     }
 
     // ---------------------------------------------------------------
+    // K-13: the job receives the real host context, not one that throws
+    // ---------------------------------------------------------------
+
+    [Fact]
+    public async Task Job_HostContext_Metadata_DoesNotThrow_AndDescribesTheModule()
+    {
+        var (status, job, _) = await RunCapturingJobAsync();
+
+        Assert.Equal(PluginJobRunState.Completed, status.State);
+        Assert.Null(status.LastError);
+        Assert.Equal("plugin.a", job.Metadata?.ModuleId);
+    }
+
+    [Fact]
+    public async Task Job_HostContext_Actor_IsNull()
+    {
+        var (status, job, _) = await RunCapturingJobAsync();
+
+        Assert.Equal(PluginJobRunState.Completed, status.State);
+        Assert.True(job.ActorResolved);
+        Assert.Null(job.ActorMemberId);
+    }
+
+    [Fact]
+    public async Task Job_HostContext_Permissions_AnswersForTheSystemPrincipal()
+    {
+        var (status, job, permissions) = await RunCapturingJobAsync();
+
+        Assert.Equal(PluginJobRunState.Completed, status.State);
+        Assert.True(job.HasPermission);
+        Assert.Equal(CapturingBackgroundJob.PermissionKey, permissions.LastPermissionKey);
+        Assert.Equal("system.plugin-job-runner", permissions.LastUser?.Identity?.Name);
+    }
+
+    // ---------------------------------------------------------------
+    // CORE-02: a job deletes its plugin's files through the real context
+    // ---------------------------------------------------------------
+
+    [Fact]
+    public async Task Job_HostContext_Files_DeletesThroughTheHost_BoundToTheJobsModule()
+    {
+        var jobTypeFullName = typeof(RuntimeLoadedBackgroundJobA).FullName!;
+        var runtime = MakeRuntime("plugin.a", [new PluginBackgroundJobContribution("cleanup", jobTypeFullName)]);
+        var job = new DeletingBackgroundJob();
+        var fileStorage = new RecordingFileStorage();
+        var registry = new StubPluginRuntimeRegistry([runtime], (_, _) => job);
+        var runner = BuildRunner(registry, fileStorage: fileStorage);
+
+        await runner.StartJobsForModuleAsync("plugin.a");
+        await Task.Delay(200);
+
+        var status = Assert.Single(runner.GetJobStatuses("plugin.a"));
+        Assert.Equal(PluginJobRunState.Completed, status.State);
+        Assert.True(job.Deleted);
+        Assert.Equal(("plugin.a", DeletingBackgroundJob.Reference, "system.plugin-job-runner"), fileStorage.LastDelete);
+    }
+
+    private static async Task<(PluginJobStatus Status, CapturingBackgroundJob Job, RecordingPermissions Permissions)> RunCapturingJobAsync()
+    {
+        var jobTypeFullName = typeof(RuntimeLoadedBackgroundJobA).FullName!;
+        var runtime = MakeRuntime("plugin.a", [new PluginBackgroundJobContribution("capture", jobTypeFullName)]);
+        var job = new CapturingBackgroundJob();
+        var permissions = new RecordingPermissions();
+        var registry = new StubPluginRuntimeRegistry([runtime], (_, _) => job);
+        var runner = BuildRunner(registry, permissions: permissions);
+
+        await runner.StartJobsForModuleAsync("plugin.a");
+        await Task.Delay(200);
+
+        return (Assert.Single(runner.GetJobStatuses("plugin.a")), job, permissions);
+    }
+
+    // ---------------------------------------------------------------
     // stubs / fakes
     // ---------------------------------------------------------------
 
@@ -263,7 +357,8 @@ public sealed class PluginBackgroundJobRunnerTests
         public RegisteredPluginRuntime? GetByModuleId(string moduleId)
             => _runtimes.FirstOrDefault(r => string.Equals(r.ModuleId, moduleId, StringComparison.OrdinalIgnoreCase));
 
-        public IPluginModule? GetModule(string moduleId) => null;
+        public IPluginModule? GetModule(string moduleId)
+            => GetByModuleId(moduleId) is null ? null : new TestModule(moduleId);
 
         public Type? ResolveContributionType(string moduleId, string contributionType) => null;
 
@@ -281,6 +376,122 @@ public sealed class PluginBackgroundJobRunnerTests
 
         public Task<PluginUnloadOutcome> UnregisterAsync(string moduleId, CancellationToken cancellationToken = default)
             => Task.FromResult(new PluginUnloadOutcome(Removed: true, Drained: true, InFlightAtUnload: 0));
+    }
+
+    private sealed class TestModule(string moduleId) : IPluginModule
+    {
+        public PluginManifest Manifest { get; } = new(
+            moduleId,
+            moduleId,
+            new Version(1, 0, 0),
+            "Plugin Tests",
+            "MIT",
+            "Plugin.EntryPoint",
+            ">=1.16.0",
+            [CapturingBackgroundJob.PermissionKey],
+            Array.Empty<string>());
+
+        public void RegisterContributions(IPluginContributionSink sink)
+        {
+        }
+    }
+
+    private sealed class RecordingPermissions : IExtensionPermissionFacade
+    {
+        public ClaimsPrincipal? LastUser { get; private set; }
+        public string? LastPermissionKey { get; private set; }
+
+        public Task<bool> HasPermissionAsync(
+            ClaimsPrincipal user,
+            string permissionKey,
+            IReadOnlyCollection<string> declaredPermissions,
+            CancellationToken cancellationToken = default)
+        {
+            LastUser = user;
+            LastPermissionKey = permissionKey;
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class NoOpAudit : IExtensionAuditFacade, IAuditLogService
+    {
+        public Task LogAsync(AuditLogRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task LogChangeAsync(
+            string action,
+            object? before,
+            object? after,
+            string? actor = null,
+            string? source = null,
+            string? targetType = null,
+            string? targetId = null,
+            object? metadata = null,
+            CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+    }
+
+    private sealed class NoOpNotifications : IExtensionNotificationFacade
+    {
+        public Task<NotificationResult> NotifyAsync(NotificationMessage message, CancellationToken cancellationToken = default)
+            => Task.FromResult(new NotificationResult(true, "none", string.Empty));
+    }
+
+    /// <summary>A job that touches the host context the way a real plugin job would.</summary>
+    private sealed class CapturingBackgroundJob : IPluginBackgroundJob
+    {
+        public const string PermissionKey = "plugin.a.jobs.run";
+
+        public PluginHostMetadata? Metadata { get; private set; }
+        public bool ActorResolved { get; private set; }
+        public int? ActorMemberId { get; private set; }
+        public bool HasPermission { get; private set; }
+
+        public async Task ExecuteAsync(IPluginHostContext hostContext, CancellationToken cancellationToken)
+        {
+            Metadata = hostContext.Metadata.GetCurrent();
+            ActorMemberId = await hostContext.Actor.GetMemberIdAsync(cancellationToken);
+            ActorResolved = true;
+            HasPermission = await hostContext.Permissions.HasPermissionAsync(PermissionKey, cancellationToken);
+        }
+    }
+
+    private sealed class DeletingBackgroundJob : IPluginBackgroundJob
+    {
+        public const string Reference = "0123456789abcdef0123456789abcdef";
+
+        public bool Deleted { get; private set; }
+
+        public async Task ExecuteAsync(IPluginHostContext hostContext, CancellationToken cancellationToken)
+            => Deleted = await hostContext.Files.DeleteAsync(Reference, cancellationToken);
+    }
+
+    private sealed class RecordingFileStorage : IFileStorageService
+    {
+        public (string ModuleId, string Reference, string? Actor)? LastDelete { get; private set; }
+
+        public Task<bool> DeleteAsync(string ownerModuleId, string reference, string? actor, CancellationToken cancellationToken = default)
+        {
+            LastDelete = (ownerModuleId, reference, actor);
+            return Task.FromResult(true);
+        }
+
+        public Task<FileStoreResult> StoreAsync(string ownerModuleId, string pageKey, string clientFileName, Stream content,
+            FileStoreRules? rules = null, string? uploaderUserId = null, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<StoredFile?> FindAsync(string reference, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<FileBulkDeleteResult> DeleteAllForModuleAsync(string ownerModuleId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<string, PluginFileReference>> GetDisplayInfoAsync(
+            string ownerModuleId, IReadOnlyCollection<string> references, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(StoredFile file, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class StubHostApplicationLifetime : IHostApplicationLifetime

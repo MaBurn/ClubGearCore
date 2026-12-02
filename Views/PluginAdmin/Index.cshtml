@@ -1,7 +1,7 @@
 @model IReadOnlyList<ClubGear.Models.PluginAdmin.PluginAdminStatusViewModel>
 @using ClubGear.Models.Feedback
 @{
-    ViewData["Title"] = "Plugin-Administration";
+    ViewData["Title"] = "Plugins";
     var feedback = ViewData[ActionFeedbackViewModel.ViewDataKey] as ActionFeedbackViewModel
         ?? ActionFeedbackViewModel.FromTempData(TempData);
     var installedCount = Model.Count(plugin => plugin.IsInstalled);
@@ -17,7 +17,7 @@
         <div class="plugin-admin-hero cg-panel">
             <div>
                 <p class="plugin-admin-eyebrow">Systemerweiterungen</p>
-                <h1 class="plugin-admin-title">Plugins verwalten</h1>
+                <h1 class="plugin-admin-title">@ViewData["Title"]</h1>
                 <p class="plugin-admin-copy">
                     Installationen, Laufzeitstatus und Kompatibilität an einem Ort.
                 </p>

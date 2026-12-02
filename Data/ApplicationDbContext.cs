@@ -29,6 +29,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<MessageParticipant> MessageParticipants => Set<MessageParticipant>();
     public DbSet<PluginPageColumnPreference> PluginPageColumnPreferences => Set<PluginPageColumnPreference>();
+    public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
+    public DbSet<MemberNotificationPreference> MemberNotificationPreferences => Set<MemberNotificationPreference>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -45,9 +47,24 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<NotificationRecord>()
             .HasIndex(n => new { n.Channel, n.CreatedAtUtc });
 
+        // CORE-04. Must match Data/Migrations/202611180101_AddPluginNotifications.cs. SQLite lets
+        // many NULLs coexist under a unique index, so rows from before K-02 stay valid.
+        builder.Entity<NotificationRecord>()
+            .HasIndex(n => n.DeliveryId)
+            .IsUnique();
+
+        builder.Entity<NotificationRecord>()
+            .HasIndex(n => new { n.SourceModuleId, n.CreatedAtUtc });
+
         builder.Entity<PluginStatusRecord>()
             .HasIndex(p => p.Key)
             .IsUnique();
+
+        // CORE-04. SQL DEFAULT '[]' so EnsureCreated's schema matches the idempotent step
+        // (Data/Migrations/202611180101_AddPluginNotifications.cs, ADD COLUMN ... NOT NULL DEFAULT '[]').
+        builder.Entity<PluginStatusRecord>()
+            .Property(p => p.NotificationKindsJson)
+            .HasDefaultValue("[]");
 
         builder.Entity<PluginMigrationState>()
             .HasIndex(state => new { state.PluginKey, state.MigrationId })
@@ -63,6 +80,28 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<PluginPageColumnPreference>()
             .HasIndex(p => new { p.UserId, p.ModuleId, p.PageKey })
             .IsUnique();
+
+        // CORE-02. Matches Data/Migrations/202611170101_AddStoredFiles.cs.
+        builder.Entity<StoredFile>()
+            .HasIndex(f => f.Reference)
+            .IsUnique();
+
+        builder.Entity<StoredFile>()
+            .HasIndex(f => f.OwnerModuleId);
+
+        // CORE-04. Matches Data/Migrations/202611180101_AddPluginNotifications.cs.
+        builder.Entity<MemberNotificationPreference>()
+            .HasIndex(p => new { p.MemberId, p.SourceModuleId, p.Kind, p.Channel })
+            .IsUnique();
+
+        builder.Entity<MemberNotificationPreference>()
+            .HasIndex(p => p.SourceModuleId);
+
+        builder.Entity<MemberNotificationPreference>()
+            .HasOne<Member>()
+            .WithMany()
+            .HasForeignKey(p => p.MemberId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.Entity<Member>()
             .HasIndex(m => m.MemberNumber)
@@ -144,5 +183,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Member>().Property<bool>("IsCompany");
         builder.Entity<Member>().Property<bool>("IsClub");
         builder.Entity<Member>().Property<bool>("FamilyMembership");
+
+        // CORE-04 (K-02). Retired notification flags, replaced by MemberNotificationPreferences.
+        // Same reason as above: databases created before K-02 have them as NOT NULL without a
+        // default, so every INSERT must keep supplying a value.
+        builder.Entity<Member>().Property<bool>("NotifyViaEmail");
+        builder.Entity<Member>().Property<bool>("NotifyViaMatrix");
     }
 }

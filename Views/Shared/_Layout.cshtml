@@ -4,6 +4,8 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<ApplicationUser> UserManager
 @inject IPluginNavEntryService PluginNavEntryService
+@inject INavigationLayoutService NavigationLayoutService
+@inject IPermissionService PermissionService
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -13,7 +15,11 @@
 
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" />
+    <link rel="icon" href="~/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/svg+xml" href="~/img/clubgear-icon.svg" />
+    <link rel="apple-touch-icon" href="~/img/clubgear-icon-192.png" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/mbc-theme.css" asp-append-version="true" />
 
     @RenderSection("Styles", required: false)
 </head>
@@ -56,80 +62,86 @@
 
         var canAccessPluginAdmin = hasAdminRole || hasAdminPermissionClaim;
     }
+    @{
+        // The items this user may see, then arranged by the administrator's layout (position, groups,
+        // order). The top level is a list of nodes; a group node has no target of its own.
+        var navigationItems = new List<NavigationItem>
+        {
+            new(NavigationKeys.Home, "Home", Href: Url.Action("Index", "Home"))
+        };
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            // The members list needs MembersRead; offer the entry only to those who can open it.
+            if (await PermissionService.HasPermissionAsync(User, PermissionKeys.MembersRead))
+            {
+                navigationItems.Add(new(NavigationKeys.Members, "Mitglieder", Href: Url.Action("Index", "Members")));
+            }
+            navigationItems.Add(new(NavigationKeys.Inbox, "Nachrichten", "bi-envelope", Url.Action("Index", "Messages")));
+        }
+
+        foreach (var navGroup in (await PluginNavEntryService.GetVisibleNavEntriesAsync(User, Context.RequestAborted)).GroupBy(NavigationKeys.For))
+        {
+            var groupedEntries = navGroup.ToList();
+            var firstEntry = groupedEntries[0];
+            navigationItems.Add(string.IsNullOrWhiteSpace(firstEntry.GroupKey)
+                ? new NavigationItem(navGroup.Key, firstEntry.Label, firstEntry.Icon, firstEntry.Route)
+                : new NavigationItem(
+                    navGroup.Key,
+                    firstEntry.GroupLabel ?? firstEntry.Label,
+                    firstEntry.GroupIcon ?? firstEntry.Icon,
+                    Links: groupedEntries.Select(entry => new NavigationLink(entry.Label, entry.Route, entry.Icon)).ToList()));
+        }
+
+        if (canAccessPluginAdmin)
+        {
+            navigationItems.Add(new(
+                NavigationKeys.Admin,
+                "Administration",
+                Links: new[]
+                {
+                    // The Administration menu is the table of contents of the whole administration: every
+                    // function has exactly one entry, named like the page or tab it opens (guarded by
+                    // AdminNavigationConsistencyTests). "Mitglieder" is not repeated: it sits in the top level.
+                    new NavigationLink("Konfiguration", Url.Action("Functions", "Admin", new { tab = "config" })!, Section: "Einstellungen"),
+                    new NavigationLink("Mitgliedsarten", Url.Action("Index", "MembershipTypes")!, Section: "Einstellungen"),
+                    new NavigationLink("Mailtexte", Url.Action("Index", "MailTemplatesAdmin")!, Section: "Einstellungen"),
+                    new NavigationLink("Navigation", Url.Action("Index", "NavigationAdmin")!, Section: "Einstellungen"),
+                    new NavigationLink("Berechtigungen", Url.Action("Index", "RolePermissions")!, Section: "Zugriff"),
+                    new NavigationLink("Externe Anmeldung", Url.Action("Index", "ExternalLoginAdmin")!, Section: "Zugriff"),
+                    new NavigationLink("Wartung", Url.Action("Functions", "Admin", new { tab = "maintenance" })!, Section: "Betrieb"),
+                    new NavigationLink("Protokolle", Url.Action("Functions", "Admin", new { tab = "logging" })!, Section: "Betrieb"),
+                    new NavigationLink("Plugins", Url.Action("Index", "PluginAdmin")!, Section: "Betrieb"),
+                    new NavigationLink("Plugin-Funktionen", Url.Action("Functions", "Admin", new { tab = "plugins" })!, Section: "Betrieb")
+                }));
+        }
+
+        var navigationPosition = await NavigationLayoutService.GetPositionAsync(Context.RequestAborted);
+        var navigationNodes = await NavigationLayoutService.ArrangeAsync(navigationItems, Context.RequestAborted);
+        var sideNavigation = navigationPosition != NavigationPosition.Top;
+    }
     <header>
         <nav class="navbar navbar-expand-lg navbar-light bg-primary px-3">
             <div class="container-fluid container">
-                <a class="navbar-brand" asp-controller="Home" asp-action="Index">ClubGear</a>
+                <a class="navbar-brand d-flex align-items-center gap-2" asp-controller="Home" asp-action="Index"><img src="~/img/clubgear-icon.svg" alt="" width="32" height="32" class="cg-brand-icon" />ClubGear</a>
 
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain" aria-controls="navbarMain" aria-expanded="false" aria-label="Navigation umschalten">
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="@(sideNavigation ? "#navbarMain, #cgSideNav" : "#navbarMain")" aria-controls="@(sideNavigation ? "navbarMain cgSideNav" : "navbarMain")" aria-expanded="false" aria-label="Navigation umschalten">
                     <span class="navbar-toggler-icon"></span>
                 </button>
 
                 <div class="collapse navbar-collapse" id="navbarMain">
-                    <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-                        <li class="nav-item">
-                            <a class="nav-link" asp-controller="Home" asp-action="Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" asp-controller="Members" asp-action="Index">Mitglieder</a>
-                        </li>
-                        @if (User.Identity?.IsAuthenticated == true)
-                        {
-                            <li class="nav-item">
-                                @await Component.InvokeAsync("InboxBadge")
-                            </li>
-                        }
-                        <li class="nav-item">
-                            <a class="nav-link" asp-controller="Home" asp-action="Privacy">Datenschutz</a>
-                        </li>
-                        @{
-                            var pluginNavEntries = await PluginNavEntryService.GetVisibleNavEntriesAsync(User, Context.RequestAborted);
-                        }
-                        @foreach (var navGroup in pluginNavEntries.GroupBy(entry =>
-                            string.IsNullOrWhiteSpace(entry.GroupKey) ? $"entry:{entry.Route}" : $"group:{entry.GroupKey}"))
-                        {
-                            var groupedEntries = navGroup.ToList();
-                            var firstEntry = groupedEntries[0];
-                            if (string.IsNullOrWhiteSpace(firstEntry.GroupKey))
+                    @if (sideNavigation)
+                    {
+                        <div class="me-auto"></div>
+                    }
+                    else
+                    {
+                        <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                            @foreach (var navigationNode in navigationNodes)
                             {
-                                <li class="nav-item">
-                                    <a class="nav-link" href="@firstEntry.Route"><i class="bi @firstEntry.Icon"></i> @firstEntry.Label</a>
-                                </li>
+                                <partial name="_NavNode" model="(navigationNode, 1, navigationPosition)" />
                             }
-                            else
-                            {
-                                var dropdownId = $"pluginNavDropdown-{firstEntry.GroupKey}";
-                                <li class="nav-item dropdown">
-                                    <a class="nav-link dropdown-toggle" href="#" id="@dropdownId" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                        <i class="bi @(firstEntry.GroupIcon ?? firstEntry.Icon)"></i> @(firstEntry.GroupLabel ?? firstEntry.Label)
-                                    </a>
-                                    <ul class="dropdown-menu" aria-labelledby="@dropdownId">
-                                        @foreach (var entry in groupedEntries)
-                                        {
-                                            <li><a class="dropdown-item" href="@entry.Route"><i class="bi @entry.Icon me-1"></i> @entry.Label</a></li>
-                                        }
-                                    </ul>
-                                </li>
-                            }
-                        }
-                        @if (canAccessPluginAdmin)
-                        {
-                            <li class="nav-item dropdown">
-                                <a class="nav-link dropdown-toggle" href="#" id="adminNavDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                    Administration
-                                </a>
-                                <ul class="dropdown-menu cg-admin-menu" aria-labelledby="adminNavDropdown">
-                                    <li><h6 class="dropdown-header">Administrative Funktionen</h6></li>
-                                    <li><a class="dropdown-item" asp-controller="Admin" asp-action="Functions">Admin-Funktionen</a></li>
-                                    <li><a class="dropdown-item" asp-controller="Members" asp-action="Index">Mitgliederverwaltung</a></li>
-                                    <li><a class="dropdown-item" asp-controller="PluginAdmin" asp-action="Index">Plugins</a></li>
-                                    <li><a class="dropdown-item" asp-controller="ExternalLoginAdmin" asp-action="Index">Externe Anmeldung</a></li>
-                                    <li><a class="dropdown-item" asp-controller="RolePermissions" asp-action="Index">Berechtigungen</a></li>
-                                    <li><a class="dropdown-item" asp-controller="MembershipTypes" asp-action="Index">Mitgliedsarten</a></li>
-                                </ul>
-                            </li>
-                        }
-                    </ul>
+                        </ul>
+                    }
 
                     <partial name="_LoginPartial" />
                 </div>
@@ -138,13 +150,26 @@
         <div class="header-bar"></div>
     </header>
 
-    <main class="container flex-fill cg-main-shell">
-        @RenderBody()
-    </main>
+    <div class="cg-shell cg-shell--@navigationPosition.ToString().ToLowerInvariant() @(sideNavigation ? "container flex-fill d-lg-flex gap-4" : null)">
+        @if (sideNavigation)
+        {
+            <aside class="cg-sidenav collapse d-lg-block flex-shrink-0 @(navigationPosition == NavigationPosition.Right ? "order-lg-2" : null)" id="cgSideNav" aria-label="Hauptnavigation">
+                <ul class="nav flex-column">
+                    @foreach (var navigationNode in navigationNodes)
+                    {
+                        <partial name="_NavNode" model="(navigationNode, 1, navigationPosition)" />
+                    }
+                </ul>
+            </aside>
+        }
+        <main class="@(sideNavigation ? "flex-fill min-w-0" : "container flex-fill") cg-main-shell">
+            @RenderBody()
+        </main>
+    </div>
 
     <footer class="footer py-3">
         <div class="container">
-            <p class="mb-0">&copy; @DateTime.Now.Year - ClubGear <span class="text-muted">@ClubGear.Services.Core.AppVersion.Current</span> | <a asp-controller="Home" asp-action="Privacy">Datenschutz</a></p>
+            <p class="mb-0">&copy; @DateTime.Now.Year - ClubGear <span class="text-muted">@ClubGear.Services.Core.AppVersion.Current</span> | <a asp-controller="Home" asp-action="Privacy">Datenschutz</a> | <a asp-controller="Home" asp-action="Imprint">Impressum</a></p>
         </div>
     </footer>
     <div class="footer-bar"></div>

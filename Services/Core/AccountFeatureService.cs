@@ -17,19 +17,22 @@ public sealed class AccountFeatureService : IAccountFeatureService
     private readonly RoleManager<IdentityRole> _roleManager;
     private readonly INotificationService _notificationService;
     private readonly IMessageComposer _messageComposer;
+    private readonly ILogger<AccountFeatureService> _logger;
 
     public AccountFeatureService(
         SignInManager<ApplicationUser> signInManager,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole> roleManager,
         INotificationService notificationService,
-        IMessageComposer messageComposer)
+        IMessageComposer messageComposer,
+        ILogger<AccountFeatureService> logger)
     {
         _signInManager = signInManager;
         _userManager = userManager;
         _roleManager = roleManager;
         _notificationService = notificationService;
         _messageComposer = messageComposer;
+        _logger = logger;
     }
 
     public async Task<AccountLoginOutcome> LoginAsync(string email, string password, CancellationToken cancellationToken = default)
@@ -39,15 +42,19 @@ public sealed class AccountFeatureService : IAccountFeatureService
             return new AccountLoginOutcome(AccountLoginStatus.MissingCredentials);
         }
 
-        var user = await _userManager.FindByEmailAsync(email);
+        // Phone keyboards and autofill often add a space; it never belongs to an address.
+        var user = await _userManager.FindByEmailAsync(email.Trim());
         if (user is null)
         {
+            // The page says the same for every refusal; only the log tells them apart. Never the address.
+            _logger.LogWarning("Anmeldung abgelehnt: Zu dieser Adresse gibt es kein Konto.");
             return new AccountLoginOutcome(AccountLoginStatus.InvalidCredentials);
         }
 
         var result = await _signInManager.PasswordSignInAsync(user, password, true, lockoutOnFailure: false);
         if (!result.Succeeded)
         {
+            _logger.LogWarning("Anmeldung abgelehnt für Konto {UserId}: {Reason}.", user.Id, DescribeRefusal(result, user));
             return new AccountLoginOutcome(AccountLoginStatus.InvalidCredentials);
         }
 
@@ -57,6 +64,28 @@ public sealed class AccountFeatureService : IAccountFeatureService
         return new AccountLoginOutcome(AccountLoginStatus.Success);
     }
 
+    private static string DescribeRefusal(Microsoft.AspNetCore.Identity.SignInResult result, ApplicationUser user)
+    {
+        if (result.IsLockedOut)
+        {
+            return "das Konto ist gesperrt";
+        }
+
+        if (result.RequiresTwoFactor)
+        {
+            return "für das Konto ist Zwei-Faktor aktiv";
+        }
+
+        if (result.IsNotAllowed)
+        {
+            return "die Anmeldung ist für das Konto nicht erlaubt";
+        }
+
+        return string.IsNullOrEmpty(user.PasswordHash)
+            ? "das Konto hat kein lokales Passwort"
+            : "falsches Passwort";
+    }
+
     public async Task<AccountRegistrationOutcome> RegisterAsync(string fullName, string email, string password, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
@@ -64,6 +93,7 @@ public sealed class AccountFeatureService : IAccountFeatureService
             return new AccountRegistrationOutcome(false, new[] { "Bitte alle Felder ausfuellen." });
         }
 
+        email = email.Trim();
         var isFirstUser = !await _userManager.Users.AsNoTracking().AnyAsync(cancellationToken);
 
         var user = new ApplicationUser
@@ -99,14 +129,14 @@ public sealed class AccountFeatureService : IAccountFeatureService
             await EnsureMasterAdminForFirstUserAsync(user, cancellationToken);
         }
 
-        var rendered = _messageComposer.Compose(
-            subjectTemplate: "Willkommen bei ClubGear, {{FullName}}",
-            bodyTemplate: "<p>Hallo {{FullName}},</p><p>dein Konto wurde erfolgreich erstellt.</p>",
-            values: new Dictionary<string, string>
+        var rendered = await _messageComposer.ComposeTemplateAsync(
+            MailTemplateKeys.Welcome,
+            new Dictionary<string, string>
             {
                 ["FullName"] = fullName,
                 ["Email"] = email
-            });
+            },
+            cancellationToken);
 
         await _notificationService.NotifyAsync(new NotificationMessage(
             Recipient: email,

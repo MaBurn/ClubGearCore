@@ -69,7 +69,7 @@ Vordefinierte Rollen: `Admin`, `Member`, `SelfService` (→ `RoleNames.cs`, `Cor
 
 | Schicht | Technologie |
 |---|---|
-| Framework | ASP.NET Core 8 MVC |
+| Framework | ASP.NET Core 10 MVC |
 | Datenbank | SQLite über EF Core 8 |
 | UI | Razor Views, Bootstrap 5.3, Bootstrap Icons 1.11 |
 | Auth | ASP.NET Core Identity |

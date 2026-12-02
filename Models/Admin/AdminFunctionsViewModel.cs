@@ -10,8 +10,6 @@ public sealed class AdminFunctionsViewModel
     public IReadOnlyList<AdminConfigCardViewModel> ConfigCards { get; init; } = Array.Empty<AdminConfigCardViewModel>();
     public IReadOnlyList<NotificationRecord> NotificationRecords { get; init; } = Array.Empty<NotificationRecord>();
     public bool MaintenanceModeEnabled { get; init; }
-    public bool CanManageMembershipTypes { get; init; }
-    public MembershipTypesViewModel? MembershipTypes { get; init; }
     public ActionFeedbackViewModel? Feedback { get; init; }
 }
 
@@ -21,7 +19,6 @@ public sealed class AdminConfigCardViewModel
     public string Title { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;
     public string ModalId { get; init; } = string.Empty;
-    public string ThemeCssClass { get; init; } = string.Empty;
     public IReadOnlyList<AdminConfigFieldViewModel> Fields { get; init; } = Array.Empty<AdminConfigFieldViewModel>();
 }
 

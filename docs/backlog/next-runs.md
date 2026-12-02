@@ -26,6 +26,27 @@ The first three runs on the previous version are done, and that moved the head o
 | — | two new core items filed from the CarInfo adoption: CORE-22 item 5, and CORE-24 |
 | Run 2 — CORE-22 items 4/5 and CORE-23 | **run complete** (`294013e`, `30fd068`, plus the local submodule repair); both now `delivered` |
 
+## Order 2026-11-20 (user decisions; supersedes the R3–R6 order below)
+
+On 2026-11-20 the user moved the generic plugin page rendering ahead of CORE-32: the Finance
+treasurer page on test still shows an oversized table and a header full of buttons, and only the
+host can fix that.
+
+| # | Run | Contract | State |
+|---|---|---|---|
+| 1 | CORE-37 host-enforced member slot permission | 1.18.0 | on `release/2026.11.0` (`81eb4be`), pushed |
+| 2 | CORE-04 / K-02 plugin notifications | 1.19.0 | merged into `release/2026.11.0` (`6d9681d`), push pending approval |
+| 3 | Generic plugin pages: CORE-39 command visibility, CORE-40 list rendering, CORE-42 grouped tables, CORE-33 prefill and confirmation, plus CORE-38 lost success message and CORE-41 host texts | 1.20.0 | contract 1.20.0, merged into `release/2026.11.0` (`1370acf`) on 2026-11-20; plugin adoption in each plugin repository |
+| 4 | CORE-54 role checks, CORE-55 signed amount columns, CORE-56 restricted member search | 1.21.0 | approved by the user 2026-11-21; consumers Inventar, Finance, RentalTool, Redaktion |
+| 5 | CORE-32 read access to a dependency's data (RentalTool offer → Inventar search) | next free | requirements pending from RentalTool and Inventar |
+| 6 | CORE-15 settings and secret store, resumed from `crispy/core-15-paused` | next free | design approved 2026-11-16 |
+| 7 | CORE-45 IAM-01 core part | next free | approved as variant a |
+| — | CORE-36 harness | — | in parallel (F9) |
+| — | CORE-46 break-glass login | — | own design, gate via the orchestrator |
+
+Contract versions go to whichever run lands first; run 4 took 1.21.0, so CORE-45 moves to the next free version. Redaktion no longer needs CORE-15. Last
+reviewed against the code: 2026-11-19.
+
 ## Priority 2026-11-09: unblock Redaktion (EDIT-01)
 
 The product owner wants the Redaktion plugin unblocked as soon as possible. Its build waits on four

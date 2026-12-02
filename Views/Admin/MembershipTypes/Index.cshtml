@@ -6,12 +6,7 @@
 }
 
 <div class="cg-page cg-page--membership-types" data-page="membership-types">
-    <section class="cg-page-section cg-page-header d-flex flex-wrap justify-content-between align-items-start gap-3">
-        <div>
-            <h1 class="h3 mb-1">Mitgliedsarten</h1>
-            <p class="text-muted mb-0">Mitgliedsarten und deren Metadatenfelder verwalten.</p>
-        </div>
-    </section>
+    <partial name="_AdminPageHeader" model='"Mitgliedsarten und deren Metadatenfelder verwalten."' />
 
     @if (Model.Feedback is not null)
     {

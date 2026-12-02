@@ -17,6 +17,12 @@ public sealed class PluginNavEntryService : IPluginNavEntryService
 
     public async Task<IReadOnlyList<PluginNavEntry>> GetVisibleNavEntriesAsync(ClaimsPrincipal user, CancellationToken ct)
     {
+        // Every plugin page and route requires a signed-in user, so anonymous visitors get no entries.
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            return Array.Empty<PluginNavEntry>();
+        }
+
         var candidates = _registryReader.GetRegisteredPlugins()
             .SelectMany(runtime => runtime.NavEntries)
             .Where(entry => IsLocalRoute(entry.Route))

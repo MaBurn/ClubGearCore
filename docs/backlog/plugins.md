@@ -71,12 +71,12 @@ CHAN-01 above.
 
 | ID | Summary | Status | Priority | Owner repository | Pointer |
 |---|---|---|---|---|---|
-| INV-01 | Inventar 2.0: warehouses and hierarchical locations, stock and corrections, categories, images, history, barcodes and a reference catalogue, location-scoped rights, mobile API, search and paging, and simple lending. | `partial` | P1 | `plugin-inventar` | `plugins/Inventar/CHANGELOG.md`. The base plugin ships; everything listed is the increment. The old *ToolRental* feature is absorbed here as simple lending, not duplicated as a second plugin. |
+| INV-01 | Inventar 2.0: warehouses and hierarchical locations, stock and corrections, categories, images, history, barcodes and a reference catalogue, location-scoped rights, mobile API, search and paging, and simple lending. | `partial` | P1 | `plugin-inventar` | `plugins/Inventar/CHANGELOG.md`. The base plugin ships; everything listed is the increment. The old *ToolRental* feature is absorbed here as simple lending, not duplicated as a second plugin. **2026-11-19:** the storage-location hierarchy needs CORE-30 (cascading selection per level) and CORE-33 (create a child with the parent prefilled). Stores managed by a role, globally and per store, are a user requirement; Inventar reports whether that creates a core need. **2026-11-20, user requirement:** every user can build private storage structures — own stores and location trees, visible to and changeable by only that user unless shared. The plugin stores the owner from the acting member (CORE-29, delivered) and filters rows by it; stores as groups, "create child" with the parent prefilled and inline "add item" come from contract 1.20.0 (see "Adopting generic page rendering"). Inventar reports whether sharing a private store with other members, or combining private and role-managed stores, needs a core capability (ADR 0001). |
 | FIN-01 | Finance 2.0: the residue after the 1.9.0 release — see the detail section below. | `delivered` | P1 | `plugin-finance` | `plugins/Finance/CHANGELOG.md` (`2.0.0`). Candidate follow-on work in [`inbox/plugin-finance/next-steps.md`](inbox/plugin-finance/next-steps.md). |
 | NEWS-01 | Mass mail and newsletter: recipient selection, preview, scheduled and batched delivery, attachments, delivery status, bounce handling, invalid addresses, opt-in/opt-out and list reconciliation. | `open` | P1 | `plugin-news` *(new)* | Templates come from CORE-05 and delivery from the core channels, both in [`core-capabilities.md`](core-capabilities.md). The "letter to invalid email addresses" case uses POST-01 rather than its own provider code. |
-| RENT-01 | Marketplace and rental: listings and availability, requests and orders, owner/renter roles, deposits and payments, liability notice, handovers, photos, damages, deductions and refunds, condition history, order-scoped conversation. | `open` | P2 | `plugin-rental` *(new)* | Built on inventory references from INV-01. **Its workflow is registered as a definition against the generic engine, CORE-06 in [`core-capabilities.md`](core-capabilities.md) — never a rental state machine in the core** (R4). Payments only through a Finance contract or event, never through Finance tables. |
+| RENT-01 | Marketplace and rental: listings and availability, requests and orders, owner/renter roles, deposits and payments, liability notice, handovers, photos, damages, deductions and refunds, condition history, order-scoped conversation. | `partial` | P2 | `plugin-rental` (submodule `plugins/RentalTool`) | Built on inventory references from INV-01. **Its workflow is registered as a definition against the generic engine, CORE-06 in [`core-capabilities.md`](core-capabilities.md) — never a rental state machine in the core** (R4). Payments only through a Finance contract or event, never through Finance tables. Version 0.1.0 (`ca4aeee`) ships listings, availability, orders, roles, payment status and liability notices, with the state machine as a plugin-internal transition table and payments tracked as plugin records. Still missing for parity, each waiting on the core: condition and damage photos (CORE-02), notifications and the order conversation (a plugin facade for CORE-04), picking inventory items (CORE-32), per-row commands and prefilled forms (CORE-30, CORE-33), a calendar (CORE-07), and registration against CORE-06. **Update 2026-11-19:** RentalTool is at 0.4.0; CORE-02 (contract 1.17.0) is delivered, so photos are no longer blocked, and F-05 (photos on the order) is in progress. Its core needs K-02…K-13 are mapped onto CORE-04, -06, -07, -30, -32, -33 and CORE-48…52 in [`core-platform.md`](core-platform.md). Its Selenium tests (12+) wait on the CORE-36 harness. |
 | TREE-01 | Decision trees, technical help and meetings: tree and node editor, activation validation, guided sessions, answers, results, todos, attachments. | `open` | P2 | `plugin-decisiontrees` *(new)* | *TechHelp* and *Treffen* are configurations of this one generic plugin, not separate implementations. Roles such as member and coordinator become plugin permissions. |
-| EDIT-01 | Editorial and publication planning: media, categories, submissions, images, issues, ordering, assignment, editorial roles and approvals, notifications. | `open` | P2 | `plugin-redaktion` *(local repository, no remote yet)* | Requirements and permission model: `plugins/Redaktion/README.md`. **Blocked on core, by product-owner decision (2026-11-09):** CORE-02 file and media storage (after CORE-14) and CORE-15 settings/secret store in [`core-capabilities.md`](core-capabilities.md) / [`core-platform.md`](core-platform.md), CORE-04 notifications in [`core-capabilities.md`](core-capabilities.md), and CORE-29 acting member on page commands in [`core-platform.md`](core-platform.md). NC-DOC-01 and NEWS-01 are optional integrations, not prerequisites. |
+| EDIT-01 | Editorial and publication planning: media, categories, submissions, images, issues, ordering, assignment, editorial roles and approvals, notifications. | `open` | P2 | `plugin-redaktion` *(local repository, no remote yet)* | Requirements and permission model: `plugins/Redaktion/README.md`. **Blocked on core, by product-owner decision (2026-11-09):** CORE-02 file and media storage (after CORE-14) and CORE-15 settings/secret store in [`core-capabilities.md`](core-capabilities.md) / [`core-platform.md`](core-platform.md), CORE-04 notifications in [`core-capabilities.md`](core-capabilities.md), and CORE-29 acting member on page commands in [`core-platform.md`](core-platform.md). NC-DOC-01 and NEWS-01 are optional integrations, not prerequisites. **2026-11-19:** Redaktion no longer needs CORE-15 — Nextcloud becomes a blob provider (STOR-02), transparent to the plugin. Remaining core needs: CORE-04 (notify facade, K-02), CORE-38 (success message) and CORE-40 (visible detail link, long text). |
 | DOC-01 | Document compendium: upload, categories and manufacturers, metadata, search and filter, protected PDF viewing, watermarking. | `open` | P2 | `plugin-documents` *(new)* | Document bytes live in the core file service, CORE-02 in [`core-capabilities.md`](core-capabilities.md); only metadata lives in the plugin schema. |
 | CMS-01 | Public content: editable content pages and images with an explicit publish/preview rule. | `open` | P3 | `plugin-cms` *(new)* | Sign-in, imprint and privacy routing stay in the core. Freely editable content is the optional part. |
 | ORGVIEW-01 | Organigram view: visualisation and ordering of the organisational structure, optional manual presentation nodes, preview. | `open` | P2 | `plugin-orgview` *(new)* | A view only. CRUD of the structure itself is CORE-01 in [`core-capabilities.md`](core-capabilities.md). External group mapping is not taken on here; that is the IAM plugin's job — see IAM-01. |
@@ -94,8 +94,8 @@ this much, and no more.
 | ID | Summary | Status | Priority | Owner repository | Pointer |
 |---|---|---|---|---|---|
 | CAR-01 | Check the remaining vehicle and title fields against actual demand before porting any of them. | `open` | P3 | `plugin-carinfo` | `plugins/CarInfo/CHANGELOG.md`. This is the reference profile plugin and is otherwise considered complete. |
-| SB-01 | Bring the service book to API and self-service parity with the rest of the plugin surfaces. | `open` | P2 | `plugin-servicebook` | `plugins/ServiceBook/CHANGELOG.md`. Parity is reached through the host-side surface work, CORE-03 in [`core-platform.md`](core-platform.md); it depends on CarInfo. |
-| IAM-01 | External group and role mapping from the identity provider, and the road from `0.1.0` to a first stable release. | `open` | P2 | `plugin-iamoidc` | `plugins/IamOidc/CHANGELOG.md`. Local roles stay the authority; the IdP's groups are mapped onto them, never the reverse. |
+| SB-01 | Bring the service book to API and self-service parity with the rest of the plugin surfaces. | `open` | P2 | `plugin-servicebook` | `plugins/ServiceBook/CHANGELOG.md`. Parity is reached through the host-side surface work, CORE-03 in [`core-platform.md`](core-platform.md); it depends on CarInfo. **2026-11-19:** deferred, blocked by CORE-03; demand unclear. |
+| IAM-01 | External group and role mapping from the identity provider, and the road from `0.1.0` to a first stable release. | `open` | P2 | `plugin-iamoidc` | `plugins/IamOidc/CHANGELOG.md`. Local roles stay the authority; the IdP's groups are mapped onto them, never the reverse. **Update 2026-11-19:** the core part (group→role mapping, login policy, button labels) is split into CORE-45…47 in [`core-platform.md`](core-platform.md); plugin prework on `400b361`. |
 
 ## Contract 1.13.0 adoption — one item per shipped plugin
 
@@ -125,11 +125,11 @@ plugin's adoption work.
 
 | ID | Summary | Status | Priority | Owner repository | Pointer |
 |---|---|---|---|---|---|
-| CAR-02 | Adopt contract 1.13.0: canonical `T(IPluginHostContext)` constructor on all five provider types, manifest floor to `>=1.13.0`, re-tag and re-package. | `partial` | P1 | `plugin-carinfo` | Source adopted 2026-09-09 (`5387af3`, `9a88dac`, `ca3e7e3`); **release not cut**, so the plugin still does not activate. See the adoption note below. |
+| CAR-02 | Adopt contract 1.13.0: canonical `T(IPluginHostContext)` constructor on all five provider types, manifest floor to `>=1.13.0`, re-tag and re-package. | `delivered` | P1 | `plugin-carinfo` | Delivered: tags `v1.0.10` and `v1.0.11`, signed packages in `dist/` (confirmed by `plugin-carinfo`, 2026-11-19). |
 | FIN-02 | Adopt contract 1.13.0: canonical constructor on all five provider types, manifest floor to `>=1.13.0`, re-tag and re-package. | `delivered` | P1 | `plugin-finance` | Delivered 2026-10-03 (`plugins/Finance` commit `eae6999`): canonical `T(IPluginHostContext)` constructor on all five provider types, `plugin.json`/`FinancePluginModule.cgcs` both at `requiredCoreVersion >=1.13.0`, version `2.0.0` built to `dist/Finance-2.0.0.zip` (signed). Independent of the FIN-01 feature residue. |
-| SB-02 | Adopt contract 1.13.0: canonical constructor on all three provider types, manifest floor to `>=1.13.0`, re-tag and re-package. | `open` | P1 | `plugin-servicebook` | As CAR-02. |
+| SB-02 | Adopt contract 1.13.0: canonical constructor on all three provider types, manifest floor to `>=1.13.0`, re-tag and re-package. | `delivered` | P1 | `plugin-servicebook` | Delivered in ServiceBook v1.1.0 (`4377f75`, main `dc62e65`, which is also the core gitlink); package signed. |
 | INV-02 | Adopt contract 1.13.0: canonical constructor on both provider types, manifest floor to `>=1.13.0`, re-tag and re-package. | `delivered` | P1 | `plugin-inventar` | Delivered 2026-10-08 (`plugins/Inventar` commit `0d5f476`, tag `v1.0.0`): canonical `T(IPluginHostContext)` constructor on `InventarPageProvider` and `InventarAdminPanelProvider`, `plugin.json`/`InventarPluginModule.cgcs` both at `requiredCoreVersion >=1.13.0`, built, signed and packaged to `dist/Inventar-1.0.0.zip`. Core's gitlink for `plugins/Inventar` already points at this commit, so the plugin activates against the running core. |
-| IAM-02 | Adopt contract 1.13.0: canonical constructor on all three identity providers **and on the shared `OidcIdentityProviderBase` they derive from**, manifest floor to `>=1.13.0`, re-tag and re-package. Its own test project instantiates providers directly and has to move with them. | `open` | P1 | `plugin-iamoidc` | As CAR-02. The base class makes this the largest of the five: the constructor chain changes in one place and every derived provider follows. |
+| IAM-02 | Adopt contract 1.13.0: canonical constructor on all three identity providers **and on the shared `OidcIdentityProviderBase` they derive from**, manifest floor to `>=1.13.0`, re-tag and re-package. Its own test project instantiates providers directly and has to move with them. | `delivered` | P1 | `plugin-iamoidc` | Delivered 2026-10-08 (`plugins/IamOidc` `c4f5bf4`, tag `v0.1.1`): canonical `T(IPluginHostContext)` constructor on `OidcIdentityProviderBase` and all three providers, `requiredCoreVersion >=1.13.0` in `plugin.json` and `PluginMetadata.cs`, `dist/IamOidc-0.1.1.zip` signed; core gitlink already at `c4f5bf4`. |
 
 Five entries, one per shipped submodule. They are deliberately *not* folded into CAR-01, SB-01 and
 IAM-01: those are feature residue on an open-ended schedule, while these five block activation
@@ -184,9 +184,128 @@ drop what doesn't.
 | ID | Summary | Status | Priority | Owner repository | Pointer |
 |---|---|---|---|---|---|
 | CAR-03 | Port CarInfo's behaviour tests into its own test project. | `open` | P2 | `plugin-carinfo` | `CarInfoSlice1Tests.cs`–`CarInfoSlice5Tests.cs`, `CarInfoPluginSlice3Tests.cs`, and the CarInfo half of `PluginSlice3GroupKeyTests.cs` (edit tab in group `fahrzeuge`). |
-| FIN-03 | Port Finance's slice tests into `Finance.Tests`. | `open` | P2 | `plugin-finance` | `FinanceSlice1ValidatorTests.cs` through `FinanceSlice8ManualVerifyActionSlotTests.cs` (8 files). |
+| FIN-03 | Port Finance's slice tests into `Finance.Tests`. | `partial` | P2 | `plugin-finance` | Done locally (2026-11-19): `2b02885` on `test/fin-03-slice-tests`, 41 new tests, 321/321 green; not pushed, not merged. |
 | INV-03 | Port Inventar's plugin tests into its own test project. | `delivered` | P2 | `plugin-inventar` | Inventar `3aaece9`: `Inventar.Tests` (5 tests: manifest = `plugin.json`, contributions, page definition, empty rows, CRUD round trip), run in CI via `PLUGIN_TEST_PROJECT`. Not pushed yet. Inventar emits no HTML, so no CORE-31 item. |
-| SB-03 | Port ServiceBook's plugin tests into its own test project. | `open` | P2 | `plugin-servicebook` | `ServiceBookPluginTests.cs`, and the ServiceBook half of `PluginSlice3GroupKeyTests.cs` (edit tab in group `fahrzeuge`). |
+| SB-03 | Port ServiceBook's plugin tests into its own test project. | `delivered` | P2 | `plugin-servicebook` | Delivered in ServiceBook v1.1.0 (`4377f75`, main `dc62e65`); 8/8 tests green. |
+| CAR-05 | Selenium tests for CarInfo pages (happy path and permission boundary), in the plugin's own repository against a running host. | `open` | P2 | `plugin-carinfo` | Needs the CORE-36 harness. Filed 2026-11-19. |
+| SB-05 | Selenium tests for ServiceBook pages (happy path and permission boundary), in the plugin's own repository against a running host. | `partial` | P2 | `plugin-servicebook` | In progress; needs the CORE-36 harness. Filed 2026-11-19. |
+
+## Adopting file storage (contract 1.17.0, CORE-02)
+
+Core contract `1.17.0` lets generic plugin pages take and show files: `File` command fields, file
+columns, `CanReadFileAsync` on the page provider and `context.Files` for deletion. The rules are in
+[`../plugin-contract.md`](../plugin-contract.md), section 1.17.0. The change is additive, so no
+existing plugin stops activating. A plugin that uses any of it declares
+**`requiredCoreVersion: ">=1.17.0"`** in its manifest, because an older core neither renders file
+fields nor serves the files. Each consumer does this in its own repository when it adopts the
+feature: Redaktion (EDIT-01), Inventar item photos (INV-01), RentalTool condition and damage photos
+(RENT-01), CarInfo and ServiceBook documents, DOC-01 and NEWS-01. No core item tracks the adoption.
+
+## Adopting host-enforced member slot permissions (contract 1.18.0)
+
+Core contract `1.18.0` adds `RequiredPermission` to `PluginMemberProviderContribution`; see
+[`../plugin-contract.md`](../plugin-contract.md), section 1.18.0. Every plugin with member detail
+cards, edit tabs or badges that show plugin data should set it to its read permission and declare
+**`requiredCoreVersion: ">=1.18.0"`**. Without it, everyone with the core `members.read` sees those
+slots unless the provider checks for itself. Known consumers: Finance (IBAN, mandate, payments),
+CarInfo and ServiceBook (edit tabs). Each adopts it in its own repository; no core item tracks it.
+
+## Adopting notifications (contract 1.19.0, CORE-04)
+
+Core contract `1.19.0` lets a plugin declare `notificationKinds` and notify members through
+`context.Notifications`: inbox always, a deep link to the plugin's own page, hourly limits; see
+[`../plugin-contract.md`](../plugin-contract.md), section 1.19.0. The change is additive. A plugin
+that sends declares its kinds and **`requiredCoreVersion: ">=1.19.0"`**. Known consumers, each
+adopted in its own repository: RentalTool M-01 (rental status changes), Finance due dates,
+ServiceBook reminders and Inventar lending. No core item tracks the adoption.
+
+## Adopting generic page rendering (contract 1.20.0)
+
+Core contract `1.20.0` lets the host render more of a generic plugin page; the rules are in
+[`../plugin-contract.md`](../plugin-contract.md) ("Page rows: reserved row keys", "Grouped tables:
+`GroupLayout`" and section 1.20.0). Every addition is additive. A plugin that uses any of it
+declares **`requiredCoreVersion: ">=1.20.0"`**; from that version an empty `AvailableCommands`
+means "no row commands". Each plugin adopts it in its own repository; no core item tracks it.
+Later increments of 1.20.0 append their points here.
+
+- **Finance:** accounts as groups (`GroupKey` per account, the account row as header row,
+  `GroupLayout.HeaderFields` for IBAN and balance, edit/delete in `GroupCommandKeys`);
+  `DisabledCommands` with a reason (for example delete while bookings exist), still rejected in
+  `ExecuteCommandAsync`; replace the `AvailableCommands` sentinel with `""`. Account delete with a
+  destructive `Confirmation` ("Konto {Name} wirklich löschen?"); the edit form prefilled through
+  the row's `CommandArguments`.
+- **Finance (inline create):** "add booking" as `GroupLayout.InlineCreateCommandKey`, each schema
+  field with a `ColumnKey` (date, amount, text under their columns; no `File` field, or the host
+  falls back to the modal), the account id in the header row's `CommandArguments`; field errors
+  keyed by the schema field key.
+- **Inventar:** stores as groups (`GroupKey` per store, store commands in the group dropdown);
+  "create child" prefilled with the parent through `CommandArguments`; "add item" as the inline
+  create command with `ColumnKey`s.
+- **RentalTool:** rely on the host's permission filter instead of per-row `AvailableCommands`
+  workarounds; `DisabledCommands` with a reason where an action is blocked by order state;
+  `Confirmation` on cancel/reject commands (K-06); return a meaningful `PluginCommandResult.Message`
+  (offer price, order number), which the host now shows after the reload.
+- **ServiceBook:** generic page commands become possible (SB-04 used member actions for lack of
+  prefill and confirmation).
+- **Redaktion:** `DefaultVisible = false` for secondary columns, `Locked` for the title column;
+  long texts (teaser, notes) need no truncation any more: the host wraps them and keeps line
+  breaks, so send `\n` instead of markup.
+- **RentalTool (badges and dates):** order status as a `StatusBadges` column (for example
+  requested `Info`, confirmed `Success`, rejected/cancelled `Danger`); pickup/return dates as
+  `IsDateColumn` columns sent as ISO values, so they sort by date.
+- **Finance / Inventar (dates):** booking date, valuta and inventory dates as `IsDateColumn`
+  columns with ISO values instead of preformatted `dd.MM.yyyy` text; a provider that overrides
+  `GetRowsPageAsync` honours `PluginPageQuery.SortAsDate`.
+- **All:** use the `PluginPageRowKeys` constants instead of string literals. `Date` presets and
+  `DefaultValue`s are ISO `yyyy-MM-dd`; prefill is display only, keep validating in
+  `ExecuteCommandAsync`. Send instants as UTC ISO strings in date columns and let the host convert
+  them to Europe/Berlin; status colours come only from `PluginBadgeTone`, never from a CSS class.
+
+## Adopting signed amounts (contract 1.21.0, CORE-55)
+
+Rules in [`../plugin-contract.md`](../plugin-contract.md) ("Page cells" and section 1.21.0). Additive;
+a plugin that uses it declares **`requiredCoreVersion: ">=1.21.0"`** and adopts it in its own
+repository.
+
+- **Finance:** booking amounts and balances as `IsSignedAmountColumn` columns with invariant cell
+  values (`-1234.50`, not `-1.234,50 €`); move the `€` into the column label (`Betrag (€)`); a
+  provider that overrides `GetRowsPageAsync` honours `PluginPageQuery.SortAsNumber`.
+
+## Adopting nested groups and searchable choices (contract 1.23.0)
+
+Rules in [`../plugin-contract.md`](../plugin-contract.md) ("Page rows: reserved row keys" and
+section 1.23.0). Additive; a plugin that uses it declares **`requiredCoreVersion: ">=1.23.0"`** and
+adopts it in its own repository.
+
+- **Inventar:** `GroupDepth` on each location's header row (tree order, parent first) so the
+  location hierarchy is visible at a glance; the category field as a `Combo` with `Searchable`.
+- **Finance / RentalTool:** `GroupDepth` wherever groups nest; `Searchable` on long option lists.
+
+## Adopting role checks (contract 1.21.0, CORE-54)
+
+Rules in [`../plugin-contract.md`](../plugin-contract.md) ("Roles: `context.Roles`" and section
+1.21.0). Additive; a plugin that uses it declares **`requiredCoreVersion: ">=1.21.0"`** and adopts
+it in its own repository. Check roles server-side, store role keys (not display names), and
+combine with a permission check where an administrator must pass too: master-admin implies no role.
+
+- **Inventar:** stores managed per role: `context.Roles.IsInRoleAsync(storeRoleKey)` in the
+  store's command handlers and row provider; `GetRolesAsync()` for the role picker on the store form.
+- **RentalTool:** owner and renter roles via `IsInRoleAsync`.
+- **Redaktion:** editorial roles via `IsInRoleAsync`; `GetRolesAsync()` to assign a role to an
+  editorial area.
+
+## Adopting member search and the Member field (contract 1.21.0, CORE-56)
+
+Rules in [`../plugin-contract.md`](../plugin-contract.md) ("Member search and the Member field" and
+section 1.21.0). Additive; a plugin that uses it declares **`requiredCoreVersion: ">=1.21.0"`** and
+adopts it in its own repository.
+
+- **Inventar:** share a private store with a member through a `PluginSchemaFieldType.Member` field
+  on the share command (page command modal or inline create row), and validate the posted id with
+  `context.MemberSearch.GetDisplayNamesAsync`; show the names of the members a store is shared
+  with through the same call. Combine with `context.Roles` (CORE-54) for role-managed stores. Move
+  every member picker off `context.Members.GetListAsync`, which hands out the whole member list
+  with contact data (CORE-57 will gate it).
 
 ## Adopting strict HTML sanitising (CORE-31)
 
@@ -196,9 +315,9 @@ repository, on its own branch, and is not merged or released by core.
 
 | ID | Summary | Status | Priority | Owner repository | Pointer |
 |---|---|---|---|---|---|
-| SB-04 | Rebuild the edit tab without its own `<style>`/`<script>` (today a client-side app that also reads CarInfo's DOM), on host-rendered surfaces. Builds on the unmerged SB-02 branch `crispy/implementation`. | `partial` | **P1** | `plugin-servicebook` | Branch `fix/core-31-host-rendered-ui` (`41647d7`, `b4d612c`, `1a0b4d0`); not merged, not released. Vehicles are entered by CarInfo id until CORE-32. Since core `1355bdb` the host strips `data-plugin-member-id` from plugin buttons and supplies the member itself; check that no ServiceBook test asserts that attribute. Until released, the ServiceBook edit tab does not work against core 2026.11.x. |
-| FIN-04 | Audit HTML encoding in self-service and edit-tab markup. The IBAN form already follows the host convention `form[data-action-key]`. | `partial` | P1 | `plugin-finance` | Branch `fix/core-31-html-audit` (`014506e`); no XSS gap found, and the JSON pre-fill data bug is fixed. Not merged, not released. |
-| CAR-04 | Audit HTML encoding in edit-tab markup. | `partial` | P1 | `plugin-carinfo` | Branch `fix/core-31-html-audit` (`8949e8a`); no XSS gap found. Not merged, not released. |
+| SB-04 | Rebuild the edit tab without its own `<style>`/`<script>` (today a client-side app that also reads CarInfo's DOM), on host-rendered surfaces. Builds on the unmerged SB-02 branch `crispy/implementation`. | `delivered` | **P1** | `plugin-servicebook` | Delivered in ServiceBook v1.1.0 (`4377f75`, main `dc62e65`). Residual behaviour-neutral hygiene fix `fb15e20` on local branch `fix/sb-04-reserved-attrs`, not merged. |
+| FIN-04 | Audit HTML encoding in self-service and edit-tab markup. The IBAN form already follows the host convention `form[data-action-key]`. | `partial` | P1 | `plugin-finance` | Branch `fix/core-31-html-audit` (`014506e`); no XSS gap found, and the JSON pre-fill data bug is fixed. Not merged, not released. **2026-11-19:** follow-up `0a25827` (regression tests), still not merged. Finance main is at 2.2.0 (`7b25832`). |
+| CAR-04 | Audit HTML encoding in edit-tab markup. | `partial` | P1 | `plugin-carinfo` | Branch `fix/core-31-html-audit` (`8949e8a`); no XSS gap found. Not merged, not released. **2026-11-19:** committed locally as `38daa8e` on `fix/core-31-html-audit`; not merged. |
 
 ## FIN-01 — Finance 2.0, with its staleness recorded
 

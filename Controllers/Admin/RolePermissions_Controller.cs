@@ -2,6 +2,7 @@ using ClubGear.Data;
 using ClubGear.Models;
 using ClubGear.Models.Admin;
 using ClubGear.Models.Feedback;
+using ClubGear.Services.Abstractions;
 using ClubGear.Services.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,10 +16,14 @@ namespace ClubGear.Controllers.Admin;
 public sealed class RolePermissionsController : Controller
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IReadOnlyList<IPermissionDefinitionProvider> _permissionDefinitionProviders;
 
-    public RolePermissionsController(ApplicationDbContext dbContext)
+    public RolePermissionsController(
+        ApplicationDbContext dbContext,
+        IEnumerable<IPermissionDefinitionProvider> permissionDefinitionProviders)
     {
         _dbContext = dbContext;
+        _permissionDefinitionProviders = permissionDefinitionProviders.ToList();
     }
 
     [HttpGet("")]
@@ -32,9 +37,18 @@ public sealed class RolePermissionsController : Controller
 
         var permissions = await _dbContext.Permissions
             .AsNoTracking()
-            .OrderBy(p => p.Category)
-            .ThenBy(p => p.Key)
             .ToListAsync(cancellationToken);
+
+        // CORE-64: the startup seed persists plugin-declared keys only for plugins installed before
+        // the last start; list the currently declared ones too, so a fresh install is grantable.
+        var listedKeys = permissions.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        permissions.AddRange(GetDeclaredPermissions()
+            .Where(d => listedKeys.Add(d.Key))
+            .Select(d => new AppPermission { Key = d.Key, Description = d.Description, Category = d.Category }));
+        permissions = permissions
+            .OrderBy(p => p.Category, StringComparer.Ordinal)
+            .ThenBy(p => p.Key, StringComparer.Ordinal)
+            .ToList();
 
         var rolePermissions = await _dbContext.RolePermissions
             .AsNoTracking()
@@ -84,7 +98,8 @@ public sealed class RolePermissionsController : Controller
         }
 
         var permissionExists = await _dbContext.Permissions
-            .AnyAsync(p => p.Key == permissionKey, cancellationToken);
+            .AnyAsync(p => p.Key == permissionKey, cancellationToken)
+            || GetDeclaredPermissions().Any(d => string.Equals(d.Key, permissionKey, StringComparison.Ordinal));
 
         if (!permissionExists)
         {
@@ -140,6 +155,10 @@ public sealed class RolePermissionsController : Controller
         SetFeedback(ActionFeedbackViewModel.Warning($"Berechtigung '{permissionKey}' wurde Rolle '{roleName}' entzogen."));
         return RedirectToAction(nameof(Index));
     }
+
+    // Core keys plus the keys every installed plugin (active or not) declared and stored at install.
+    private IEnumerable<PermissionDefinition> GetDeclaredPermissions()
+        => _permissionDefinitionProviders.SelectMany(p => p.GetPermissions());
 
     private void SetFeedback(ActionFeedbackViewModel feedback)
     {

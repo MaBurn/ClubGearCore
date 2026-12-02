@@ -58,7 +58,11 @@ public sealed class PluginRuntimeAdapter : IPluginRuntimeAdapter
             CreateDataStore(pluginModule.Manifest),
             (request, cancellationToken) => ExecuteMemberActionAsync(pluginModule.Manifest.ModuleId, request, user, cancellationToken),
             (permissionKey, cancellationToken) => bridgeHolder!.HasPermissionAsync(permissionKey, cancellationToken),
-            cancellationToken => ResolveActingMemberIdAsync(user, cancellationToken));
+            cancellationToken => ResolveActingMemberIdAsync(user, cancellationToken),
+            (reference, cancellationToken) => DeleteFileAsync(pluginModule.Manifest.ModuleId, reference, user, cancellationToken),
+            (request, cancellationToken) => NotifyMemberAsync(pluginModule.Manifest, request, user, cancellationToken),
+            (roleKey, cancellationToken) => IsInRoleAsync(user, roleKey, cancellationToken),
+            ListRolesAsync);
 
         var bridge = new PluginRuntimeBridge(
             pluginModule,
@@ -87,7 +91,112 @@ public sealed class PluginRuntimeAdapter : IPluginRuntimeAdapter
             : _memberFeatureService.FindLinkedMemberIdAsync(userId, cancellationToken);
     }
 
-        private async Task<PluginMemberActionResult> ExecuteMemberActionAsync(
+    /// <summary>
+    /// CORE-54. Literal role membership of the principal this bridge was built for. Each call gets
+    /// its own scope, like the file and notification delegates.
+    /// </summary>
+    private async Task<bool> IsInRoleAsync(ClaimsPrincipal user, string roleKey, CancellationToken cancellationToken)
+    {
+        if (_scopeFactory is null)
+        {
+            return false;
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var roles = scope.ServiceProvider.GetService<IUserRoleService>();
+        return roles is not null && await roles.IsInRoleAsync(user, roleKey, cancellationToken);
+    }
+
+    /// <summary>CORE-54. DisplayName equals the role name until CORE-59 adds display names.</summary>
+    private async Task<IReadOnlyList<PluginRoleOption>> ListRolesAsync(CancellationToken cancellationToken)
+    {
+        if (_scopeFactory is null)
+        {
+            return [];
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var roles = scope.ServiceProvider.GetService<IUserRoleService>();
+        if (roles is null)
+        {
+            return [];
+        }
+
+        var names = await roles.GetRoleNamesAsync(cancellationToken);
+        return names.Select(name => new PluginRoleOption(name, name)).ToArray();
+    }
+
+    /// <summary>
+    /// CORE-02. The module id comes from the manifest this bridge was built for, never from the
+    /// plugin, so a plugin can only ever delete its own files.
+    /// </summary>
+    private async Task<bool> DeleteFileAsync(
+        string moduleId,
+        string reference,
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        if (_scopeFactory is null)
+        {
+            return false;
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var fileStorage = scope.ServiceProvider.GetService<IFileStorageService>();
+        if (fileStorage is null)
+        {
+            return false;
+        }
+
+        var actor = user.Identity?.IsAuthenticated == true ? user.Identity.Name : null;
+        return await fileStorage.DeleteAsync(moduleId, reference, actor, cancellationToken);
+    }
+
+    /// <summary>
+    /// CORE-04 (K-02). Each call gets its own scope, so a failed delivery never poisons the
+    /// caller's DbContext (a background job keeps running). The module id comes from the
+    /// manifest this bridge was built for, never from the plugin.
+    /// </summary>
+    private async Task<PluginNotificationResult> NotifyMemberAsync(
+        PluginManifest manifest,
+        PluginNotificationRequest request,
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        if (_scopeFactory is null)
+        {
+            return new PluginNotificationResult(false, PluginNotificationStatus.NotSupported);
+        }
+
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var service = scope.ServiceProvider.GetService<IPluginNotificationService>();
+            if (service is null)
+            {
+                return new PluginNotificationResult(false, PluginNotificationStatus.NotSupported);
+            }
+
+            var actor = user.Identity?.IsAuthenticated == true ? user.Identity.Name : null;
+            return await service.NotifyMemberAsync(manifest, request, actor, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Type only: an exception message may quote an address or the notification text.
+            _logger.LogError(
+                "Plugin-Benachrichtigung von {ModuleId} ({Kind}) fehlgeschlagen: {ExceptionType}",
+                manifest.ModuleId,
+                request.Kind,
+                ex.GetType().Name);
+            return new PluginNotificationResult(false, PluginNotificationStatus.DeliveryFailed);
+        }
+    }
+
+    private async Task<PluginMemberActionResult> ExecuteMemberActionAsync(
         string moduleId,
         PluginMemberActionRequest request,
         ClaimsPrincipal user,

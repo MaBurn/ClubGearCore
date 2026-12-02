@@ -34,7 +34,7 @@
                         <div class="plugin-admin-plugin__name">
                             <div class="plugin-admin-plugin__title-row">
                                 <h3 class="plugin-admin-plugin__title">@plugin.DisplayName</h3>
-                                <span class="plugin-admin-version">v@plugin.PluginVersion</span>
+                                <span class="plugin-admin-version">v@(plugin.PluginVersion)</span>
                             </div>
                             <code class="plugin-admin-plugin__id">@plugin.ModuleId</code>
                             <div class="plugin-admin-plugin__meta">
@@ -75,7 +75,7 @@
                         <span class="plugin-admin-plugin__fact-label">Core-Version</span>
                     </div>
                     <div>
-                        <span class="plugin-admin-plugin__fact-value">@(plugin.InstalledAtUtc?.ToLocalTime().ToString("dd.MM.yy") ?? "–")</span>
+                        <span class="plugin-admin-plugin__fact-value">@(ClubGear.Services.Core.ClubTime.Format(plugin.InstalledAtUtc, "dd.MM.yy") ?? "–")</span>
                         <span class="plugin-admin-plugin__fact-label">Installiert</span>
                     </div>
                 </div>

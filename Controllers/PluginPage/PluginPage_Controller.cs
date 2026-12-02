@@ -15,16 +15,25 @@ public sealed class PluginPageController : Controller
     private readonly IPluginPageService _pluginPageService;
     private readonly IPluginPageColumnPreferenceService _columnPreferenceService;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly IFileStorageService _fileStorageService;
 
     public PluginPageController(
         IPluginPageService pluginPageService,
         IPluginPageColumnPreferenceService columnPreferenceService,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        IFileStorageService fileStorageService)
     {
         _pluginPageService = pluginPageService;
         _columnPreferenceService = columnPreferenceService;
         _userManager = userManager;
+        _fileStorageService = fileStorageService;
     }
+
+    /// <summary>The references in a file-column cell, separated by comma or whitespace.</summary>
+    public static IReadOnlyList<string> SplitFileReferences(string? cell)
+        => string.IsNullOrWhiteSpace(cell)
+            ? []
+            : cell.Replace(',', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
     [HttpGet("")]
     public async Task<IActionResult> Index(
@@ -68,9 +77,9 @@ public sealed class PluginPageController : Controller
             ?? new PluginPageRows(Array.Empty<IReadOnlyDictionary<string, string?>>(), 0);
 
         var userId = _userManager.GetUserId(User);
-        var hiddenColumns = userId is null
+        var columnPreference = userId is null
             ? null
-            : await _columnPreferenceService.GetHiddenColumnsAsync(userId, moduleId, pageKey, cancellationToken);
+            : await _columnPreferenceService.GetAsync(userId, moduleId, pageKey, cancellationToken);
 
         var view = new PluginPageIndexViewModel(
             definitionResult.Value,
@@ -80,9 +89,10 @@ public sealed class PluginPageController : Controller
             query.SortKey,
             query.SortDirection,
             query.Page,
-            query.PageSize ?? definitionResult.Value.DefaultPageSize,
+            definitionResult.Value.GroupLayout is null ? query.PageSize ?? definitionResult.Value.DefaultPageSize : null,
             result.TotalCount,
-            hiddenColumns);
+            columnPreference,
+            await LoadFilesAsync(moduleId, definitionResult.Value, result.Rows, cancellationToken));
 
         return View(view);
     }
@@ -111,7 +121,31 @@ public sealed class PluginPageController : Controller
             return NotFound();
 
         var row = rowsResult.Value[0];
-        return View((definitionResult.Value, row, moduleId, entityKey));
+        var files = await LoadFilesAsync(moduleId, definitionResult.Value, [row], cancellationToken);
+        return View((definitionResult.Value, row, moduleId, entityKey, files));
+    }
+
+    /// <summary>
+    /// CORE-02. Display data for the references in the file columns and file header fields of <paramref name="rows"/>,
+    /// limited to files this module owns. Plugin row data is untrusted: the views render only what
+    /// this lookup returns.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, PluginFileReference>> LoadFilesAsync(
+        string moduleId,
+        PluginPageDefinition definition,
+        IReadOnlyList<IReadOnlyDictionary<string, string?>> rows,
+        CancellationToken cancellationToken)
+    {
+        var references = definition.Columns
+            .Concat(definition.GroupLayout?.HeaderFields ?? [])
+            .Where(column => column.IsFileColumn)
+            .SelectMany(column => rows.SelectMany(row =>
+                SplitFileReferences(row.TryGetValue(column.Key, out var cell) ? cell : null)))
+            .ToList();
+
+        return references.Count == 0
+            ? new Dictionary<string, PluginFileReference>()
+            : await _fileStorageService.GetDisplayInfoAsync(moduleId, references, cancellationToken);
     }
 }
 
@@ -129,7 +163,8 @@ public sealed record PluginPageIndexViewModel(
     int Page,
     int? PageSize,
     int TotalCount,
-    IReadOnlySet<string>? HiddenColumns = null)
+    PluginPageColumnPreferenceState? ColumnPreference = null,
+    IReadOnlyDictionary<string, PluginFileReference>? Files = null)
 {
     public bool IsPaged => PageSize is > 0;
 

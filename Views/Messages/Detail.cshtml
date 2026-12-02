@@ -59,10 +59,15 @@
                                 <span>System</span>
                             }
                         </span>
-                        <span class="text-muted small">@message.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                        <span class="text-muted small">@(ClubGear.Services.Core.ClubTime.Format(message.CreatedAtUtc, "dd.MM.yyyy HH:mm"))</span>
                     </div>
                     @* Plain text: the body is member-supplied and is never rendered as markup. *@
                     <div class="mb-0" style="white-space: pre-wrap;">@message.Body</div>
+                    @if (MessageThreadViewModel.ShowsLink(message))
+                    {
+                        @* Host-built path to the sending plugin's own page; Razor encodes the attribute. *@
+                        <a class="btn btn-sm btn-outline-primary mt-2" href="@message.LinkUrl">Öffnen</a>
+                    }
                 </li>
             }
         </ul>

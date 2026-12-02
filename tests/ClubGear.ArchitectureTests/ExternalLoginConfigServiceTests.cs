@@ -444,7 +444,7 @@ public sealed class ExternalLoginConfigServiceTests
         var result = await sut.TestConnectionAsync("unknown-provider");
 
         Assert.False(result.Success);
-        Assert.NotNull(result.Message);
+        Assert.Equal("Kein Identity-Provider-Plugin mit dem Schlüssel 'unknown-provider' gefunden.", result.Message);
     }
 
     [Fact]
@@ -491,7 +491,7 @@ public sealed class ExternalLoginConfigServiceTests
         var result = await sut.TestConnectionAsync("myprovider");
 
         Assert.False(result.Success);
-        Assert.NotNull(result.Message);
+        Assert.Equal("Der Verbindungstest des Identity Providers ist fehlgeschlagen.", result.Message);
     }
 
     [Fact]
@@ -507,7 +507,7 @@ public sealed class ExternalLoginConfigServiceTests
         var result = await sut.TestConnectionAsync("myprovider");
 
         Assert.False(result.Success);
-        Assert.NotNull(result.Message);
+        Assert.Equal("Der Verbindungstest des Identity Providers hat kein Ergebnis geliefert.", result.Message);
     }
 
     // ---------------------------------------------------------------

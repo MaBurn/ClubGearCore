@@ -64,6 +64,10 @@ public class PluginStatusRecord
     [Required]
     public string DependenciesJson { get; set; } = "[]";
 
+    // CORE-04. The manifest's declared notification kinds, so admins see them before activation.
+    [Required]
+    public string NotificationKindsJson { get; set; } = "[]";
+
     public DateTime InstalledAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;

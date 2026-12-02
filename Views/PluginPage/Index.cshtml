@@ -1,5 +1,6 @@
 @using ClubGear.Plugin.Contracts
 @using ClubGear.Controllers
+@using ClubGear.Services.Core
 @using System.Text.Json
 @using System.Text.Json.Serialization
 @model PluginPageIndexViewModel
@@ -8,11 +9,35 @@
     var rows = Model.Rows;
     var moduleId = Model.ModuleId;
     var filterValue = Model.Filter;
+    IReadOnlyDictionary<string, PluginFileReference> files = Model.Files ?? new Dictionary<string, PluginFileReference>();
     ViewData["Title"] = definition.Title;
 
-    var listCommands = definition.Commands.Where(c => !c.RequiresEntityKey).ToList();
-    var rowCommands = definition.Commands.Where(c => c.RequiresEntityKey).ToList();
+    // definition.Commands is already filtered to what the user may run (CORE-39). A GroupLayout's
+    // group and inline commands have their own surface and are not also hero or row buttons.
+    var groupLayout = definition.GroupLayout;
+    var groupOnlyKeys = new HashSet<string>(groupLayout?.GroupCommandKeys ?? [], StringComparer.OrdinalIgnoreCase);
+    if (groupLayout?.InlineCreateCommandKey is { } inlineCreateKey)
+    {
+        groupOnlyKeys.Add(inlineCreateKey);
+    }
+    var pageCommands = definition.Commands.Where(c => !groupOnlyKeys.Contains(c.Key)).ToList();
+    var listCommands = pageCommands.Where(c => !c.RequiresEntityKey).ToList();
+    var rowCommands = pageCommands.Where(c => c.RequiresEntityKey).ToList();
     var hasFilter = !string.IsNullOrEmpty(filterValue);
+
+    string EntityKeyOf(IReadOnlyDictionary<string, string?> row)
+        => row.TryGetValue(definition.EntityKeyColumn, out var ek) ? ek ?? "" : "";
+
+    // Plain text with the row's {Key} placeholders filled; Razor attribute-encodes it and the
+    // modal sets it via textContent. null omits the attribute: the command runs without asking.
+    string? ConfirmText(PluginPageCommand cmd, IReadOnlyDictionary<string, string?>? row, string? arguments)
+        => cmd.Confirmation is { } confirmation
+            ? PluginPageRenderRules.ResolveConfirmation(confirmation.Message, row, arguments)
+            : null;
+
+    // Every row with an entity key gets one visible detail link, so the actions column also
+    // shows on a page without row commands.
+    var hasActionsColumn = rowCommands.Count > 0 || rows.Any(r => !string.IsNullOrWhiteSpace(EntityKeyOf(r)));
 
     // _PluginPageActionModal.cshtml's JS reads camelCase property names (field.label,
     // field.inputType, constraints.minLength, ...) and compares inputType against the plain
@@ -40,48 +65,30 @@
         size = Model.PageSize
     };
 
-    // A row carrying a non-empty "GroupTitle" (a reserved row key, same convention as
-    // "AvailableCommands"/"CommandArguments" — not a declared PluginPageColumn) starts a new
-    // table: itself plus every following row up to the next GroupTitle row. A page that never
-    // sets GroupTitle renders exactly as before — one ungrouped table holding every row.
-    var groups = new List<(string? Title, List<IReadOnlyDictionary<string, string?>> Rows)>();
-    List<IReadOnlyDictionary<string, string?>>? currentGroupRows = null;
-    foreach (var row in rows)
-    {
-        var groupTitle = row.TryGetValue("GroupTitle", out var gt) && !string.IsNullOrWhiteSpace(gt) ? gt : null;
-        if (groupTitle is not null || currentGroupRows is null)
-        {
-            currentGroupRows = [];
-            groups.Add((groupTitle, currentGroupRows));
-        }
+    // Groups (rule in PluginPageRenderRules.Group): rows with a GroupKey group by key, the first
+    // row of each key being its header; otherwise a row with a non-empty GroupTitle starts a new
+    // table, as before. A page that sets neither renders one ungrouped table holding every row.
+    var groups = PluginPageRenderRules.Group(rows);
+    var reasonCounter = 0;
+    var inlineCounter = 0;
 
-        currentGroupRows.Add(row);
-    }
+    // Per group: the user's choice, the column defaults and locks; a column with no data anywhere
+    // in THIS group stays hidden — a Sachkonto's table doesn't need an empty "Konto-IBAN" header
+    // just because some other group on the page uses it. Columns that host an inline-create field
+    // stay visible, so an empty group still shows its inline row. The rule lives in PluginPageRenderRules.
+    var columnPreference = Model.ColumnPreference;
+    IReadOnlySet<string> noInlineFieldColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    IReadOnlyList<PluginPageColumn> ColumnsFor(IReadOnlyList<IReadOnlyDictionary<string, string?>> groupRows, IReadOnlySet<string> inlineFieldColumns)
+        => PluginPageRenderRules.ResolveColumns(definition, columnPreference, groupRows, inlineFieldColumns);
 
-    // Per group: the user's saved choice (if any) applies page-wide; absent that, a column with
-    // no data anywhere in THIS group is hidden by default — a Sachkonto's table doesn't need an
-    // empty "Konto-IBAN" header just because some other group on the page uses it.
-    List<PluginPageColumn> ColumnsFor(List<IReadOnlyDictionary<string, string?>> groupRows)
-    {
-        if (Model.HiddenColumns is { } userHidden)
-        {
-            return definition.Columns.Where(c => !userHidden.Contains(c.Key)).ToList();
-        }
-
-        return definition.Columns
-            .Where(c => groupRows.Any(r => !string.IsNullOrWhiteSpace(r.TryGetValue(c.Key, out var v) ? v : null)))
-            .ToList();
-    }
-
-    // The column picker always lists every page column and reflects the union of what's
-    // currently visible across all groups, so toggling one back on affects every table.
-    var unionVisibleColumns = groups.SelectMany(g => ColumnsFor(g.Rows)).Select(c => c.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // The column picker lists every page column in the user's order; its checkbox state is what
+    // the user wants, not what a group happens to show.
+    var pickerColumns = PluginPageRenderRules.OrderColumns(definition, columnPreference);
 }
 
 <div class="cg-page cg-plugin-page">
     <section class="cg-plugin-hero mb-3">
         <div class="cg-plugin-hero__intro">
-            <p class="cg-plugin-hero__eyebrow mb-1">Plugin-Ansicht</p>
             <h1 class="cg-page-title cg-plugin-hero__title">@definition.Title</h1>
             <p class="cg-plugin-hero__subtitle mb-0">
                 @if (hasFilter)
@@ -114,7 +121,11 @@
                             data-page-key="@definition.PageKey"
                             data-command-key="@cmd.Key"
                             data-command-label="@cmd.Label"
-                            data-command-schema="@schemaJson">
+                            data-command-schema="@schemaJson"
+                            data-command-confirm="@ConfirmText(cmd, null, null)"
+                            data-command-confirm-title="@cmd.Confirmation?.Title"
+                            data-command-confirm-label="@cmd.Confirmation?.ConfirmLabel"
+                            data-command-destructive="@(cmd.Confirmation?.IsDestructive == true ? "true" : null)">
                         @if (!string.IsNullOrEmpty(cmd.Icon))
                         {
                             <i class="bi @cmd.Icon me-1"></i>
@@ -132,19 +143,38 @@
                         data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
                     <i class="bi bi-layout-three-columns me-1"></i> Spalten
                 </button>
-                <ul class="dropdown-menu dropdown-menu-end p-2" style="max-height: 320px; overflow-y: auto;">
-                    @foreach (var col in definition.Columns)
-                    {
-                        var checkedAttr = unionVisibleColumns.Contains(col.Key) ? "checked" : null;
-                        <li>
-                            <label class="dropdown-item form-check d-flex align-items-center gap-2 mb-0">
-                                <input type="checkbox" class="form-check-input mt-0" value="@col.Key"
-                                       data-plugin-column-toggle checked="@checkedAttr" />
-                                <span>@col.Label</span>
-                            </label>
-                        </li>
-                    }
-                </ul>
+                <div class="dropdown-menu dropdown-menu-end p-2">
+                    @* Reordering works without drag: up/down buttons, keyboard reachable, focus stays on
+                       the moved column. Changes apply with "Übernehmen"; locked columns move too. *@
+                    <ul class="list-unstyled mb-0" style="max-height: 320px; overflow-y: auto;" data-plugin-column-list>
+                        @foreach (var col in pickerColumns)
+                        {
+                            var checkedAttr = PluginPageRenderRules.IsWanted(col, columnPreference) ? "checked" : null;
+                            var disabledAttr = col.Locked ? "disabled" : null;
+                            <li class="d-flex align-items-center gap-1" data-plugin-column-item data-plugin-column-label="@col.Label">
+                                <label class="dropdown-item form-check d-flex align-items-center gap-2 mb-0 flex-grow-1">
+                                    <input type="checkbox" class="form-check-input mt-0" value="@col.Key"
+                                           data-plugin-column-toggle checked="@checkedAttr" disabled="@disabledAttr" />
+                                    <span>@col.Label</span>
+                                </label>
+                                <button type="button" class="btn btn-sm btn-link px-1" data-plugin-column-move="up"
+                                        aria-label="@($"{col.Label} nach oben")">
+                                    <i class="bi bi-arrow-up" aria-hidden="true"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-link px-1" data-plugin-column-move="down"
+                                        aria-label="@($"{col.Label} nach unten")">
+                                    <i class="bi bi-arrow-down" aria-hidden="true"></i>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                    <div class="visually-hidden" aria-live="polite" data-plugin-column-status></div>
+                    <hr class="dropdown-divider" />
+                    <div class="d-flex flex-wrap gap-2 px-2">
+                        <button type="button" class="btn btn-primary btn-sm" data-plugin-column-apply>Übernehmen</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-plugin-column-reset>Standard wiederherstellen</button>
+                    </div>
+                </div>
             </div>
         }
     </section>
@@ -190,11 +220,149 @@
     }
     @foreach (var group in groups)
     {
-        var groupColumns = ColumnsFor(group.Rows);
-        <div class="cg-plugin-table-card card shadow-sm mb-3">
-            @if (group.Title is not null)
+        // With a GroupLayout, a keyed group's header row feeds the card header instead of a data row.
+        var headerRow = groupLayout is not null && group.Key is not null ? group.Header : null;
+        var dataRows = headerRow is null ? group.Rows : group.Rows.Skip(1).ToList();
+        var headerEntityKey = headerRow is null ? "" : EntityKeyOf(headerRow);
+        var headerArguments = headerRow is not null && headerRow.TryGetValue(PluginPageRowKeys.CommandArguments, out var headerArgumentsValue)
+            ? headerArgumentsValue ?? "{}"
+            : "{}";
+        var groupName = group.Title ?? "";
+        // Inline create (rule in PluginPageRenderRules.ResolveInlineCreate): null without permission or
+        // when the header row's AvailableCommands leave it out; otherwise an inline row, or a modal
+        // button / disabled reason as fallback. The group context is the header row's CommandArguments.
+        var inline = PluginPageRenderRules.ResolveInlineCreate(definition, columnPreference, headerRow);
+        var inlineRow = inline?.Mode == PluginPageInlineCreateMode.Inline ? inline : null;
+        var inlineFormId = $"cg-plugin-inline-{++inlineCounter}";
+        var groupColumns = ColumnsFor(dataRows, inline?.FieldColumns ?? noInlineFieldColumns);
+        var groupHasActions = hasActionsColumn || inlineRow is not null;
+        // Contract 1.23.0: the header row's GroupDepth indents the card (capped in PluginPageRowGroup.Depth).
+        var groupCardClass = headerRow is null ? null
+            : group.Depth > 0 ? $"cg-plugin-group-card cg-plugin-group-depth-{group.Depth}"
+            : "cg-plugin-group-card";
+        <div class="cg-plugin-table-card card shadow-sm mb-3 @groupCardClass">
+            @if (headerRow is not null)
+            {
+                // Dropdown entries: permitted (definition), offered by the header row (AvailableCommands),
+                // disabled with the header row's reason (DisabledCommands). Display only.
+                var headerAvailable = PluginPageRenderRules.ParseAvailableCommands(headerRow);
+                var headerDisabled = PluginPageRenderRules.ParseDisabledCommands(headerRow);
+                var groupCommands = groupLayout!.GroupCommandKeys
+                    .Select(key => definition.Commands.FirstOrDefault(c => string.Equals(c.Key, key, StringComparison.OrdinalIgnoreCase)))
+                    .OfType<PluginPageCommand>()
+                    .Where(cmd => headerAvailable is null || headerAvailable.Contains(cmd.Key))
+                    .DistinctBy(cmd => cmd.Key, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                <div class="card-header bg-white cg-plugin-group-header">
+                    <div class="cg-plugin-group-header__main">
+                        @if (group.Title is not null)
+                        {
+                            <h2 class="h6 fw-semibold mb-0">@group.Title</h2>
+                        }
+                        @if (groupLayout.HeaderFields.Count > 0)
+                        {
+                            <dl class="cg-plugin-group-header__fields">
+                                @foreach (var field in groupLayout.HeaderFields)
+                                {
+                                    var fieldValue = headerRow.TryGetValue(field.Key, out var fv) ? fv ?? "" : "";
+                                    if (string.IsNullOrWhiteSpace(fieldValue))
+                                    {
+                                        continue;
+                                    }
+                                    <div>
+                                        <dt>@field.Label</dt>
+                                        <dd><partial name="~/Views/PluginPage/_PluginPageCell.cshtml" model="(field, fieldValue, files)" /></dd>
+                                    </div>
+                                }
+                            </dl>
+                        }
+                    </div>
+                    @if (groupCommands.Count > 0)
+                    {
+                        <div class="dropdown cg-plugin-group-header__actions">
+                            <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle"
+                                    data-bs-toggle="dropdown" aria-expanded="false"
+                                    aria-label="@(string.IsNullOrWhiteSpace(groupName) ? "Aktionen" : $"Aktionen für {groupName}")">
+                                Aktionen
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                @foreach (var cmd in groupCommands)
+                                {
+                                    <li>
+                                        @if (headerDisabled.TryGetValue(cmd.Key, out var disabledReason))
+                                        {
+                                            var reasonId = $"cg-plugin-reason-{++reasonCounter}";
+                                            <button type="button" class="dropdown-item" disabled
+                                                    aria-describedby="@(disabledReason.Length > 0 ? reasonId : null)">
+                                                @if (!string.IsNullOrEmpty(cmd.Icon))
+                                                {
+                                                    <i class="bi @cmd.Icon me-1" aria-hidden="true"></i>
+                                                }
+                                                @cmd.Label
+                                            </button>
+                                            if (disabledReason.Length > 0)
+                                            {
+                                                <span id="@reasonId" class="dropdown-item-text small text-muted cg-plugin-disabled-reason">@disabledReason</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            var schemaJson = System.Text.Json.JsonSerializer.Serialize(cmd.Schema ?? [], commandSchemaJsonOptions);
+                                            <button type="button" class="dropdown-item @(cmd.Confirmation?.IsDestructive == true ? "text-danger" : null)"
+                                                    data-plugin-page-action="@cmd.Key"
+                                                    data-module-id="@moduleId"
+                                                    data-page-key="@definition.PageKey"
+                                                    data-command-key="@cmd.Key"
+                                                    data-entity-key="@headerEntityKey"
+                                                    data-command-label="@cmd.Label"
+                                                    data-command-schema="@schemaJson"
+                                                    data-command-arguments="@headerArguments"
+                                                    data-command-confirm="@ConfirmText(cmd, headerRow, headerArguments)"
+                                                    data-command-confirm-title="@cmd.Confirmation?.Title"
+                                                    data-command-confirm-label="@cmd.Confirmation?.ConfirmLabel"
+                                                    data-command-destructive="@(cmd.Confirmation?.IsDestructive == true ? "true" : null)">
+                                                @if (!string.IsNullOrEmpty(cmd.Icon))
+                                                {
+                                                    <i class="bi @cmd.Icon me-1" aria-hidden="true"></i>
+                                                }
+                                                @cmd.Label
+                                            </button>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                </div>
+            }
+            else if (group.Title is not null)
             {
                 <div class="card-header bg-white fw-semibold">@group.Title</div>
+            }
+            @if (headerRow is not null && dataRows.Count == 0 && inlineRow is null)
+            {
+                <p class="cg-plugin-group-empty text-muted mb-0">@(groupLayout!.EmptyGroupText ?? "Keine Einträge vorhanden.")</p>
+            }
+            else
+            {
+            if (inlineRow is not null)
+            {
+                // The cell controls bind to this form through their form attribute (a form cannot sit
+                // inside a table), so Enter submits and required is checked natively. entityKey only
+                // when the command RequiresEntityKey; the header row's CommandArguments are the presets.
+                var inlineCommand = inlineRow.Command;
+                <form id="@inlineFormId" hidden data-plugin-page-inline-form
+                      data-module-id="@moduleId"
+                      data-page-key="@definition.PageKey"
+                      data-command-key="@inlineCommand.Key"
+                      data-entity-key="@(inlineCommand.RequiresEntityKey ? headerEntityKey : null)"
+                      data-group-key="@group.Key"
+                      data-command-label="@inlineCommand.Label"
+                      data-command-arguments="@headerArguments"
+                      data-command-confirm="@ConfirmText(inlineCommand, headerRow, headerArguments)"
+                      data-command-confirm-title="@inlineCommand.Confirmation?.Title"
+                      data-command-confirm-label="@inlineCommand.Confirmation?.ConfirmLabel"
+                      data-command-destructive="@(inlineCommand.Confirmation?.IsDestructive == true ? "true" : null)"></form>
             }
             <div class="table-responsive">
                 <table class="table cg-plugin-table align-middle mb-0">
@@ -229,59 +397,76 @@
                                     </th>
                                 }
                             }
-                            @if (rowCommands.Count > 0)
+                            @if (groupHasActions)
                             {
                                 <th scope="col" class="cg-plugin-table__actions-head text-end">Aktionen</th>
                             }
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var row in group.Rows)
+                        @if (dataRows.Count == 0)
                         {
-                            var availableCommands = row.TryGetValue("AvailableCommands", out var availableCommandsValue)
-                                && !string.IsNullOrWhiteSpace(availableCommandsValue)
-                                    ? availableCommandsValue
-                                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
-                                    : null;
-                            var commandArguments = row.TryGetValue("CommandArguments", out var commandArgumentsValue)
+                            <tr>
+                                <td colspan="@(groupColumns.Count + (groupHasActions ? 1 : 0))" class="text-muted cg-plugin-group-empty">@(groupLayout?.EmptyGroupText ?? "Keine Einträge vorhanden.")</td>
+                            </tr>
+                        }
+                        @foreach (var row in dataRows)
+                        {
+                            var availableCommands = PluginPageRenderRules.ParseAvailableCommands(row);
+                            var disabledCommands = PluginPageRenderRules.ParseDisabledCommands(row);
+                            var commandArguments = row.TryGetValue(PluginPageRowKeys.CommandArguments, out var commandArgumentsValue)
                                 ? commandArgumentsValue ?? "{}"
                                 : "{}";
-                            var isGroupHeaderRow = group.Title is not null && row == group.Rows[0];
+                            var isGroupHeaderRow = group.HasHeader && row == group.Rows[0];
                             <tr class="@(isGroupHeaderRow ? "cg-plugin-table__group-header" : null)">
                                 @foreach (var col in groupColumns)
                                 {
+                                    var cellVal = row.TryGetValue(col.Key, out var cv) ? cv ?? "" : "";
                                     <td data-label="@col.Label">
-                                        @{ var cellVal = row.TryGetValue(col.Key, out var cv) ? cv ?? "" : ""; }
-                                        @if (col.IsIconColumn && !string.IsNullOrWhiteSpace(cellVal))
-                                        {
-                                            <i class="bi @cellVal" aria-hidden="true"></i>
-                                        }
-                                        else
-                                        {
-                                            @cellVal
-                                        }
+                                        <partial name="~/Views/PluginPage/_PluginPageCell.cshtml" model="(col, cellVal, files)" />
                                     </td>
                                 }
-                                @if (rowCommands.Count > 0)
+                                @if (groupHasActions)
                                 {
-                                    var entityKey = row.TryGetValue(definition.EntityKeyColumn, out var ek) ? ek ?? "" : "";
+                                    var entityKey = EntityKeyOf(row);
+                                    var hasDetailLink = !string.IsNullOrWhiteSpace(entityKey);
                                     var visibleRowCommands = rowCommands
                                         .Where(cmd => availableCommands is null || availableCommands.Contains(cmd.Key))
                                         .ToList();
                                     <td class="cg-plugin-table__actions text-end">
-                                        @if (visibleRowCommands.Count == 0)
+                                        @if (hasDetailLink)
+                                        {
+                                            <a href="@Url.Action("Detail", new { moduleId, pageKey = definition.PageKey, entityKey })"
+                                               class="btn btn-sm btn-outline-primary me-1" data-detail-link>Detail</a>
+                                        }
+                                        else if (visibleRowCommands.Count == 0)
                                         {
                                             <span class="text-muted small">–</span>
                                         }
                                         @foreach (var cmd in visibleRowCommands)
                                         {
+                                            if (disabledCommands.TryGetValue(cmd.Key, out var disabledReason))
+                                            {
+                                                // Display only: the plugin still rejects the command server-side.
+                                                var reasonId = $"cg-plugin-reason-{++reasonCounter}";
+                                                <button type="button" class="btn btn-sm btn-outline-secondary me-1 cg-plugin-row-action" disabled
+                                                        aria-describedby="@(disabledReason.Length > 0 ? reasonId : null)">
+                                                    @if (!string.IsNullOrEmpty(cmd.Icon))
+                                                    {
+                                                        <i class="bi @cmd.Icon me-1"></i>
+                                                    }
+                                                    @cmd.Label
+                                                </button>
+                                                if (disabledReason.Length > 0)
+                                                {
+                                                    <span id="@reasonId" class="small text-muted cg-plugin-disabled-reason">@disabledReason</span>
+                                                }
+                                                continue;
+                                            }
                                             var schemaJson = System.Text.Json.JsonSerializer.Serialize(cmd.Schema ?? [], commandSchemaJsonOptions);
-                                            <a href="@Url.Action("Detail", new { moduleId, pageKey = definition.PageKey, entityKey })"
-                                               class="btn btn-sm btn-outline-primary me-1"
-                                               style="display:none" data-detail-link>Detail</a>
+                                            var rowButtonTone = cmd.Confirmation?.IsDestructive == true ? "btn-outline-danger" : "btn-outline-secondary";
                                             <button type="button"
-                                                    class="btn btn-sm btn-outline-secondary me-1 cg-plugin-row-action"
+                                                    class="btn btn-sm @rowButtonTone me-1 cg-plugin-row-action"
                                                     data-plugin-page-action="@cmd.Key"
                                                     data-module-id="@moduleId"
                                                     data-page-key="@definition.PageKey"
@@ -289,7 +474,11 @@
                                                     data-entity-key="@entityKey"
                                                     data-command-label="@cmd.Label"
                                                     data-command-schema="@schemaJson"
-                                                    data-command-arguments="@commandArguments">
+                                                    data-command-arguments="@commandArguments"
+                                                    data-command-confirm="@ConfirmText(cmd, row, commandArguments)"
+                                                    data-command-confirm-title="@cmd.Confirmation?.Title"
+                                                    data-command-confirm-label="@cmd.Confirmation?.ConfirmLabel"
+                                                    data-command-destructive="@(cmd.Confirmation?.IsDestructive == true ? "true" : null)">
                                                 @if (!string.IsNullOrEmpty(cmd.Icon))
                                                 {
                                                     <i class="bi @cmd.Icon me-1"></i>
@@ -302,8 +491,87 @@
                             </tr>
                         }
                     </tbody>
+                    @if (inlineRow is not null)
+                    {
+                        var inlineCommand = inlineRow.Command;
+                        var inlineArguments = PluginPageRenderRules.ParseArguments(headerArguments);
+                        var inlineFields = inlineCommand.Schema ?? [];
+                        var inlineFieldCounter = 0;
+                        <tfoot>
+                            <tr class="cg-plugin-inline-row" id="@($"{inlineFormId}-row")" data-plugin-page-inline-row>
+                                @foreach (var col in groupColumns)
+                                {
+                                    var cellFields = inlineFields.Where(f => string.Equals(f.ColumnKey, col.Key, StringComparison.OrdinalIgnoreCase)).ToList();
+                                    <td data-label="@col.Label">
+                                        @foreach (var field in cellFields)
+                                        {
+                                            // The accessible name comes from the column; a shared cell adds the field label.
+                                            var controlLabel = cellFields.Count == 1 ? col.Label : $"{col.Label}: {field.Label}";
+                                            var controlId = $"{inlineFormId}-{++inlineFieldCounter}";
+                                            <partial name="~/Views/PluginPage/_PluginPageInlineField.cshtml"
+                                                     model="(field, PluginPageRenderRules.PresetValue(field, inlineArguments), inlineFormId, controlId, controlLabel)" />
+                                        }
+                                    </td>
+                                }
+                                <td class="cg-plugin-table__actions text-end">
+                                    <button type="submit" form="@inlineFormId" class="btn btn-sm btn-primary" data-plugin-page-inline-submit
+                                            aria-label="@(string.IsNullOrWhiteSpace(groupName) ? inlineCommand.Label : $"{inlineCommand.Label} für {groupName}")">
+                                        @if (!string.IsNullOrEmpty(inlineCommand.Icon))
+                                        {
+                                            <i class="bi @inlineCommand.Icon me-1" aria-hidden="true"></i>
+                                        }
+                                        @inlineCommand.Label
+                                    </button>
+                                    <div class="small text-danger text-start d-none" role="alert" data-plugin-page-inline-summary></div>
+                                </td>
+                            </tr>
+                        </tfoot>
+                    }
                 </table>
             </div>
+            }
+            @if (inline is { Mode: not PluginPageInlineCreateMode.Inline } fallback)
+            {
+                // Fallback: the command cannot be inline (a field without column, a hidden column, a File
+                // field) and opens the prefilled modal, or the header row disables it for this group.
+                var fallbackCommand = fallback.Command;
+                var fallbackLabel = string.IsNullOrWhiteSpace(groupName) ? fallbackCommand.Label : $"{fallbackCommand.Label} für {groupName}";
+                <div class="card-footer bg-white cg-plugin-inline-fallback">
+                    @if (fallback.Mode == PluginPageInlineCreateMode.Disabled)
+                    {
+                        var fallbackReason = fallback.DisabledReason ?? "";
+                        var fallbackReasonId = $"cg-plugin-reason-{++reasonCounter}";
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled aria-label="@fallbackLabel"
+                                aria-describedby="@(fallbackReason.Length > 0 ? fallbackReasonId : null)">
+                            + @fallbackCommand.Label
+                        </button>
+                        if (fallbackReason.Length > 0)
+                        {
+                            <span id="@fallbackReasonId" class="small text-muted ms-2 cg-plugin-disabled-reason">@fallbackReason</span>
+                        }
+                    }
+                    else
+                    {
+                        var fallbackSchemaJson = System.Text.Json.JsonSerializer.Serialize(fallbackCommand.Schema ?? [], commandSchemaJsonOptions);
+                        <button type="button" class="btn btn-sm btn-outline-primary" aria-label="@fallbackLabel"
+                                data-plugin-page-action="@fallbackCommand.Key"
+                                data-module-id="@moduleId"
+                                data-page-key="@definition.PageKey"
+                                data-command-key="@fallbackCommand.Key"
+                                data-entity-key="@(fallbackCommand.RequiresEntityKey ? headerEntityKey : null)"
+                                data-group-key="@group.Key"
+                                data-command-label="@fallbackCommand.Label"
+                                data-command-schema="@fallbackSchemaJson"
+                                data-command-arguments="@headerArguments"
+                                data-command-confirm="@ConfirmText(fallbackCommand, headerRow, headerArguments)"
+                                data-command-confirm-title="@fallbackCommand.Confirmation?.Title"
+                                data-command-confirm-label="@fallbackCommand.Confirmation?.ConfirmLabel"
+                                data-command-destructive="@(fallbackCommand.Confirmation?.IsDestructive == true ? "true" : null)">
+                            + @fallbackCommand.Label
+                        </button>
+                    }
+                </div>
+            }
         </div>
     }
 
@@ -351,6 +619,8 @@
 </div>
 
 <partial name="~/Views/PluginPage/_PluginPageActionModal.cshtml" />
+<script src="~/js/plugin-member-picker.js" asp-append-version="true"></script>
+<script src="~/js/plugin-searchable-select.js" asp-append-version="true"></script>
 
 <script>
     (() => {
@@ -359,15 +629,10 @@
             return;
         }
 
-        picker.addEventListener('change', event => {
-            if (!event.target.matches('[data-plugin-column-toggle]')) {
-                return;
-            }
+        const list = picker.querySelector('[data-plugin-column-list]');
+        const status = picker.querySelector('[data-plugin-column-status]');
 
-            const hiddenColumns = Array.from(picker.querySelectorAll('[data-plugin-column-toggle]'))
-                .filter(input => !input.checked)
-                .map(input => input.value);
-
+        const save = payload => {
             const antiForgeryToken = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
 
             fetch('/api/plugin/page-commands/column-preferences', {
@@ -379,9 +644,48 @@
                 body: JSON.stringify({
                     moduleId: '@moduleId',
                     pageKey: '@definition.PageKey',
-                    hiddenColumns
+                    ...payload
                 })
             }).then(() => window.location.reload());
+        };
+
+        picker.addEventListener('click', event => {
+            const move = event.target.closest('[data-plugin-column-move]');
+            if (move) {
+                const item = move.closest('[data-plugin-column-item]');
+                const up = move.dataset.pluginColumnMove === 'up';
+                const sibling = up ? item.previousElementSibling : item.nextElementSibling;
+                if (sibling) {
+                    if (up) {
+                        sibling.before(item);
+                    } else {
+                        sibling.after(item);
+                    }
+                }
+
+                // Moving a node drops its focus; keep it on the same button and announce the position.
+                move.focus();
+                const items = Array.from(list.querySelectorAll('[data-plugin-column-item]'));
+                status.textContent = `${item.dataset.pluginColumnLabel}: Position ${items.indexOf(item) + 1} von ${items.length}`;
+                return;
+            }
+
+            if (event.target.closest('[data-plugin-column-apply]')) {
+                // The full order marks every listed column as known, so a default-hidden column the
+                // user switched on stays on. Locked columns are checked and never end up hidden.
+                const toggles = Array.from(list.querySelectorAll('[data-plugin-column-toggle]'));
+                const hiddenColumns = toggles.filter(input => !input.checked).map(input => input.value);
+                const columnOrder = toggles.map(input => input.value);
+                save({
+                    hiddenColumns,
+                    columnOrder
+                });
+                return;
+            }
+
+            if (event.target.closest('[data-plugin-column-reset]')) {
+                save({ reset: true });
+            }
         });
     })();
 </script>

@@ -180,14 +180,14 @@ public sealed class SelfServiceFeatureService : ISelfServiceFeatureService
 
         if (!string.IsNullOrWhiteSpace(user.Email))
         {
-            var rendered = _messageComposer.Compose(
-                subjectTemplate: "Dein ClubGear-Profil wurde aktualisiert",
-                bodyTemplate: "<p>Hallo {{FullName}},</p><p>deine Profildaten wurden erfolgreich gespeichert.</p>",
-                values: new Dictionary<string, string>
+            var rendered = await _messageComposer.ComposeTemplateAsync(
+                MailTemplateKeys.ProfileUpdated,
+                new Dictionary<string, string>
                 {
                     ["FullName"] = user.FullName ?? user.Email,
                     ["Email"] = user.Email
-                });
+                },
+                cancellationToken);
 
             await _notificationService.NotifyAsync(new NotificationMessage(
                 Recipient: user.Email,

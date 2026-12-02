@@ -12,7 +12,8 @@ als auch den konkreten Build-, Packaging- und Installationsablauf.
 
 ## 1. Voraussetzungen
 
-- .NET 8 SDK
+- .NET 8 SDK or newer. The host runs on .NET 10; a plugin may keep targeting `net8.0` (the contracts
+  assembly is built for `net8.0` and `net10.0`), so nothing has to be rebuilt for the host upgrade
 - Zugriff auf das NuGet/Projekt-Artifact `ClubGear.Plugin.Contracts`
 - Basiswissen in ASP.NET Core und C#
 

@@ -4,9 +4,13 @@ using ClubGear.Models;
 using ClubGear.Services;
 using ClubGear.Services.Abstractions;
 using ClubGear.Services.Authorization;
+using ClubGear.Services.Core;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using ClubGear.Controllers.Api;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,6 +31,7 @@ builder.Services
         options.Password.RequiredLength = 8;
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
+    .AddErrorDescriber<GermanIdentityErrorDescriber>()
     .AddDefaultTokenProviders();
 
 builder.Services
@@ -48,6 +53,36 @@ builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Account/Login";
     options.AccessDeniedPath = "/Account/AccessDenied";
+});
+
+// CORE-56. The member picker search: 60 requests per minute per signed-in user, no queue.
+// The endpoint requires authentication, so the empty partition only sees rejected callers.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Password forms: 20 requests per 15 minutes per signed-in user, else per client address. Behind a
+    // reverse proxy without forwarded headers all visitors share the proxy address, so this is also a
+    // global ceiling; raise it before opening the app to many users at once.
+    options.AddPolicy(ClubGear.Controllers.PasswordController.RateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? context.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(15),
+                QueueLimit = 0
+            }));
+    options.AddPolicy(PluginPageApiController.MemberSearchRateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 var app = builder.Build();
@@ -82,6 +117,7 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseMiddleware<MaintenanceModeMiddleware>();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllerRoute(
     name: "default",

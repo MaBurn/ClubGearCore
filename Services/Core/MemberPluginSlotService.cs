@@ -66,6 +66,11 @@ public sealed class MemberPluginSlotService : IMemberPluginSlotService
 
             foreach (var contribution in runtime.MemberProviders.OrderBy(provider => provider.Order).ThenBy(provider => provider.ProviderType, StringComparer.OrdinalIgnoreCase))
             {
+                if (!await IsSlotAllowedAsync(module, contribution, user, cancellationToken))
+                {
+                    continue;
+                }
+
                 switch (contribution.SlotKind)
                 {
                     case PluginMemberSlotKind.DetailCard:
@@ -122,6 +127,11 @@ public sealed class MemberPluginSlotService : IMemberPluginSlotService
                      .OrderBy(provider => provider.Order)
                      .ThenBy(provider => provider.ProviderType, StringComparer.OrdinalIgnoreCase))
         {
+            if (!await IsSlotAllowedAsync(module, contribution, user, cancellationToken))
+            {
+                continue;
+            }
+
             await using var lease = _contributionActivator.Rent<IMemberActionProvider>(
                 request.ModuleId, contribution.ProviderType, user);
             if (lease.Instance is not { } provider)
@@ -169,6 +179,35 @@ public sealed class MemberPluginSlotService : IMemberPluginSlotService
         }
 
         return new PluginMemberActionResult(false, "action-not-found", $"Plugin-Aktion '{request.ActionKey}' wurde nicht gefunden.");
+    }
+
+    /// <summary>
+    /// Contract 1.18.0. The host enforces a slot's declared permission before the provider is
+    /// constructed, so a provider that forgets its own check cannot leak data to users who may
+    /// open the member but lack the plugin's permission.
+    /// </summary>
+    private async Task<bool> IsSlotAllowedAsync(
+        IPluginModule module,
+        PluginMemberProviderContribution contribution,
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken)
+    {
+        if (contribution.RequiredPermission is not { } permission)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await _pluginRuntimeAdapter.CreateBridge(module, user).HasPermissionAsync(permission, cancellationToken);
+        }
+        catch (Exception ex) when (ex is UserFriendlyException or ArgumentException)
+        {
+            // A failing check denies this plugin's slot only; the member page and other plugins stay up.
+            LogSkippedSlot(module.Manifest.ModuleId, contribution.ProviderType, "Berechtigungspruefung fehlgeschlagen");
+            _logger.LogDebug(ex, "Slot-Berechtigungspruefung fuer Modul {ModuleId} fehlgeschlagen.", module.Manifest.ModuleId);
+            return false;
+        }
     }
 
     private async Task CollectDetailCardsAsync(

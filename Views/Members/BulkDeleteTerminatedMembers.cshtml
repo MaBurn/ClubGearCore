@@ -56,7 +56,7 @@
                                     <td>@member.MemberNumber</td>
                                     <td>@member.FullName</td>
                                     <td>@member.Email</td>
-                                    <td>@member.JoinedAt.ToLocalTime().ToString("dd.MM.yyyy")</td>
+                                    <td>@(ClubGear.Services.Core.ClubTime.Format(member.JoinedAt, "dd.MM.yyyy"))</td>
                                 </tr>
                             }
                         </tbody>

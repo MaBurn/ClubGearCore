@@ -124,9 +124,7 @@ public sealed class MemberFeatureServiceTests
             JoinedAt = DateTime.UtcNow.AddDays(-10),
             OauthID = "oauth-old",
             OAuthUserName = "anna.old",
-            IsVerified = false,
-            NotifyViaEmail = false,
-            NotifyViaMatrix = false
+            IsVerified = false
         });
         await db.SaveChangesAsync();
 
@@ -149,8 +147,6 @@ public sealed class MemberFeatureServiceTests
             Leaved = DateTime.UtcNow,
             IsDeceased = true,
             MembershipTypeId = membershipType.Id,
-            NotifyViaEmail = true,
-            NotifyViaMatrix = true,
             DataprivacyAccepted = true,
             NewsletterConsent = true,
             ProfileImagePath = "/images/member.png",
@@ -174,8 +170,6 @@ public sealed class MemberFeatureServiceTests
         Assert.Equal(updatedMember.Leaved, persisted.Leaved);
         Assert.True(persisted.IsDeceased);
         Assert.Equal(membershipType.Id, persisted.MembershipTypeId);
-        Assert.True(persisted.NotifyViaEmail);
-        Assert.True(persisted.NotifyViaMatrix);
         Assert.True(persisted.DataprivacyAccepted);
         Assert.True(persisted.NewsletterConsent);
         Assert.Equal("/images/member.png", persisted.ProfileImagePath);
@@ -461,6 +455,154 @@ public sealed class MemberFeatureServiceTests
         Assert.Equal(MemberMutationStatus.Success, result);
         var persisted = await db.MemberMetadataValues.AsNoTracking().SingleAsync(v => v.MemberId == outsider.Id);
         Assert.Equal(parent.Id.ToString(), persisted.Value);
+    }
+
+    // ----------------------------------------------------------------
+    // CORE-56: least-data picker search and display names
+    // ----------------------------------------------------------------
+
+    private static async Task<(SqliteConnection Connection, ApplicationDbContext Db)> CreateDbAsync()
+    {
+        var connection = new SqliteConnection("Filename=:memory:");
+        await connection.OpenAsync();
+        var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        return (connection, db);
+    }
+
+    private static Member NewMember(string number, string first, string last, bool active = true, bool deceased = false)
+        => new() { MemberNumber = number, FirstName = first, LastName = last, IsActive = active, IsDeceased = deceased, JoinedAt = DateTime.UtcNow };
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Lo")]
+    [InlineData("Ad Lo")]
+    public async Task SearchForPickerAsync_IsEmpty_WithoutATermOfThreeCharacters(string? query)
+    {
+        var (connection, db) = await CreateDbAsync();
+        await using var _ = db;
+        using var __ = connection;
+        db.Members.Add(NewMember("M-1", "Ada", "Lovelace"));
+        await db.SaveChangesAsync();
+
+        var service = new MemberFeatureService(db, new NoopAuditLogService());
+
+        Assert.Empty(await service.SearchForPickerAsync(query));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(5, 5)]
+    [InlineData(100, 20)]
+    public async Task SearchForPickerAsync_ClampsTheLimit_To1Through20(int limit, int expected)
+    {
+        var (connection, db) = await CreateDbAsync();
+        await using var _ = db;
+        using var __ = connection;
+        db.Members.AddRange(Enumerable.Range(1, 25).Select(i => NewMember($"M-{i}", "Ada", $"Lovelace{i:00}")));
+        await db.SaveChangesAsync();
+
+        var service = new MemberFeatureService(db, new NoopAuditLogService());
+
+        Assert.Equal(expected, (await service.SearchForPickerAsync("Lovelace", limit)).Count);
+    }
+
+    [Fact]
+    public async Task SearchForPickerAsync_FindsOnlyActiveLivingMembers_MatchingEveryTerm_OrderedByLastThenFirstName()
+    {
+        var (connection, db) = await CreateDbAsync();
+        await using var _ = db;
+        using var __ = connection;
+        var zoe = NewMember("M-1", "Zoe", "Berg");
+        var anna = NewMember("M-2", "Anna", "Berg");
+        var adam = NewMember("M-3", "Adam", "Aberger");
+        db.Members.AddRange(
+            zoe, anna, adam,
+            NewMember("M-4", "Inge", "Berger", active: false),
+            NewMember("M-5", "Otto", "Bergmann", deceased: true),
+            NewMember("M-6", "Ada", "Lovelace"));
+        await db.SaveChangesAsync();
+
+        var service = new MemberFeatureService(db, new NoopAuditLogService());
+
+        var all = await service.SearchForPickerAsync("berg");
+        Assert.Equal([adam.Id, anna.Id, zoe.Id], all.Select(o => o.Id));
+        Assert.Equal(["Adam Aberger", "Anna Berg", "Zoe Berg"], all.Select(o => o.Label));
+
+        // Multi-term AND; each term may hit first name, last name or member number.
+        var both = await service.SearchForPickerAsync("Berg, zo");
+        Assert.Equal([zoe.Id], both.Select(o => o.Id));
+        var byNumber = await service.SearchForPickerAsync("M-2 Berg");
+        Assert.Equal([anna.Id], byNumber.Select(o => o.Id));
+    }
+
+    [Fact]
+    public async Task SearchForPickerAsync_LabelsAFirma_WithItsCompanyName()
+    {
+        var (connection, db) = await CreateDbAsync();
+        await using var _ = db;
+        using var __ = connection;
+        var firmaType = new MembershipType { Key = "Firma", Name = "Firma", IsActive = true };
+        db.MembershipTypes.Add(firmaType);
+        await db.SaveChangesAsync();
+        var companyField = new MembershipTypeField { MembershipTypeId = firmaType.Id, Key = "company_name", Label = "Firmenname", FieldType = MemberMetadataFieldType.Text };
+        db.MembershipTypeFields.Add(companyField);
+        var contact = NewMember("F-1", "Karl", "Kontakt");
+        contact.MembershipTypeId = firmaType.Id;
+        db.Members.Add(contact);
+        await db.SaveChangesAsync();
+        db.MemberMetadataValues.Add(new MemberMetadataValue { MemberId = contact.Id, FieldId = companyField.Id, Value = "Segelmacher GmbH" });
+        await db.SaveChangesAsync();
+
+        var service = new MemberFeatureService(db, new NoopAuditLogService());
+
+        var option = Assert.Single(await service.SearchForPickerAsync("Kontakt"));
+        Assert.Equal("Segelmacher GmbH", option.Label);
+        Assert.Equal("Segelmacher GmbH", (await service.GetDisplayNamesAsync([contact.Id]))[contact.Id]);
+    }
+
+    [Fact]
+    public async Task GetDisplayNamesAsync_CoversEveryStatus_OmitsUnknownIds_AndRejectsMoreThan200()
+    {
+        var (connection, db) = await CreateDbAsync();
+        await using var _ = db;
+        using var __ = connection;
+        var active = NewMember("M-1", "Ada", "Lovelace");
+        var inactive = NewMember("M-2", "Inge", "Inaktiv", active: false);
+        db.Members.AddRange(active, inactive);
+        await db.SaveChangesAsync();
+
+        var service = new MemberFeatureService(db, new NoopAuditLogService());
+
+        var names = await service.GetDisplayNamesAsync([active.Id, inactive.Id, 9999, active.Id]);
+        Assert.Equal(2, names.Count);
+        Assert.Equal("Ada Lovelace", names[active.Id]);
+        Assert.Equal("Inge Inaktiv", names[inactive.Id]);
+        Assert.Empty(await service.GetDisplayNamesAsync([]));
+        Assert.Equal(1, (await service.GetDisplayNamesAsync(Enumerable.Repeat(active.Id, 500))).Count);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetDisplayNamesAsync(Enumerable.Range(1, 201)));
+    }
+
+    [Fact]
+    public async Task SearchForReferenceAsync_KeepsItsBehaviour_AllMembers_NumberedLabels_ShortTerms()
+    {
+        // D3: the admin reference search is unchanged by the picker; it lists everyone on focus.
+        var (connection, db) = await CreateDbAsync();
+        await using var _ = db;
+        using var __ = connection;
+        var ada = NewMember("M-1", "Ada", "Lovelace");
+        var inge = NewMember("M-2", "Inge", "Berger", active: false);
+        db.Members.AddRange(ada, inge);
+        await db.SaveChangesAsync();
+
+        var service = new MemberFeatureService(db, new NoopAuditLogService());
+
+        var all = await service.SearchForReferenceAsync(null);
+        Assert.Equal([inge.Id, ada.Id], all.Select(o => o.Id));
+        Assert.Equal("Berger, Inge, M-2", all[0].Label);
+        Assert.Equal([ada.Id], (await service.SearchForReferenceAsync("Lo")).Select(o => o.Id));
+        Assert.Equal([ada.Id], (await service.SearchForReferenceAsync("lov ada")).Select(o => o.Id));
     }
 
     private sealed class NoopAuditLogService : IAuditLogService

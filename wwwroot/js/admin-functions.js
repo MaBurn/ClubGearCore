@@ -16,21 +16,6 @@
     return value !== null && value !== undefined && value !== '';
   }
 
-  var tabButtons = document.querySelectorAll('#adminTabs button[data-bs-toggle="tab"]');
-  tabButtons.forEach(function (button) {
-    button.addEventListener('shown.bs.tab', function (event) {
-      var target = event.target.getAttribute('data-bs-target');
-      if (!target) {
-        return;
-      }
-
-      var tabName = target.replace('#', '');
-      var url = new URL(window.location.href);
-      url.searchParams.set('tab', tabName);
-      window.history.replaceState({}, '', url);
-    });
-  });
-
   var pluginHost = document.querySelector('[data-plugin-panel-host]');
   if (pluginHost) {
     bindPluginPanelHost(pluginHost);
@@ -76,6 +61,10 @@
               field.checked = String(data.value || '').toLowerCase() === 'true';
             } else {
               field.value = data.value || '';
+              if (data.isSecret) {
+                field.placeholder = data.isSet ? 'Gespeichert – leer lassen, um beizubehalten' : 'Nicht gesetzt';
+                field.autocomplete = 'new-password';
+              }
             }
           })
           .catch(function () {
@@ -268,6 +257,9 @@
       });
     }
 
+    // Field keys ignore case (docs/plugin-contract.md). The attributes below carry the lower-case key and
+    // every lookup (collectArguments, setFieldValues, applyFieldErrors) lower-cases the key it searches for;
+    // a key like "Name" must not be rendered under another spelling than it is looked up with.
     function renderField(field) {
       var wrapperClass = field.inputType === 'MultilineText' ? 'col-12' : 'col-12 col-md-6';
       var fieldId = 'plugin-command-' + escapeHtml(field.key);
@@ -287,26 +279,26 @@
       if (field.inputType === 'Boolean') {
         return '<div class="' + wrapperClass + '">' +
           '<div class="form-check mt-2">' +
-          '<input class="form-check-input" type="checkbox" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(field.key) + '"' + requiredAttr + ' />' +
+          '<input class="form-check-input" type="checkbox" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(String(field.key).toLowerCase()) + '"' + requiredAttr + ' />' +
           '<label class="form-check-label" for="' + fieldId + '">' + label + '</label>' +
           '</div>' + helpText +
-          '<div class="invalid-feedback d-block" data-plugin-command-feedback="' + escapeHtml(field.key) + '"></div>' +
+          '<div class="invalid-feedback d-block" data-plugin-command-feedback="' + escapeHtml(String(field.key).toLowerCase()) + '"></div>' +
           '</div>';
       }
 
       if (field.inputType === 'Number') {
         return '<div class="' + wrapperClass + '">' +
           '<label class="form-label" for="' + fieldId + '">' + label + '</label>' +
-          '<input class="form-control" type="number" step="any" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(field.key) + '"' + requiredAttr + placeholderAttr + minAttr + maxAttr + ' />' +
-          helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(field.key) + '"></div>' +
+          '<input class="form-control" type="number" step="any" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(String(field.key).toLowerCase()) + '"' + requiredAttr + placeholderAttr + minAttr + maxAttr + ' />' +
+          helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(String(field.key).toLowerCase()) + '"></div>' +
           '</div>';
       }
 
       if (field.inputType === 'Date') {
         return '<div class="' + wrapperClass + '">' +
           '<label class="form-label" for="' + fieldId + '">' + label + '</label>' +
-          '<input class="form-control" type="date" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(field.key) + '"' + requiredAttr + dateMinAttr + dateMaxAttr + ' />' +
-          helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(field.key) + '"></div>' +
+          '<input class="form-control" type="date" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(String(field.key).toLowerCase()) + '"' + requiredAttr + dateMinAttr + dateMaxAttr + ' />' +
+          helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(String(field.key).toLowerCase()) + '"></div>' +
           '</div>';
       }
 
@@ -319,16 +311,16 @@
 
         return '<div class="' + wrapperClass + '">' +
           '<label class="form-label" for="' + fieldId + '">' + label + '</label>' +
-          '<select class="form-select" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(field.key) + '"' + requiredAttr + '>' +
+          '<select class="form-select" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(String(field.key).toLowerCase()) + '"' + requiredAttr + '>' +
           '<option value="">Bitte waehlen</option>' + options + '</select>' +
-          helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(field.key) + '"></div>' +
+          helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(String(field.key).toLowerCase()) + '"></div>' +
           '</div>';
       }
 
       return '<div class="' + wrapperClass + '">' +
         '<label class="form-label" for="' + fieldId + '">' + label + '</label>' +
-        '<input class="form-control" type="text" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(field.key) + '"' + requiredAttr + placeholderAttr + minLengthAttr + maxLengthAttr + regexAttr + ' />' +
-        helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(field.key) + '"></div>' +
+        '<input class="form-control" type="text" id="' + fieldId + '" data-plugin-command-field="' + escapeHtml(String(field.key).toLowerCase()) + '"' + requiredAttr + placeholderAttr + minLengthAttr + maxLengthAttr + regexAttr + ' />' +
+        helpText + '<div class="invalid-feedback" data-plugin-command-feedback="' + escapeHtml(String(field.key).toLowerCase()) + '"></div>' +
         '</div>';
     }
 
@@ -608,13 +600,6 @@
         }
 
         executeCommand(collectArguments(currentCommand.schema));
-      });
-    }
-
-    var pluginTabButton = document.getElementById('plugins-tab');
-    if (pluginTabButton) {
-      pluginTabButton.addEventListener('shown.bs.tab', function () {
-        loadPanels(false);
       });
     }
 

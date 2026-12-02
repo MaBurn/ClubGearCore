@@ -327,6 +327,7 @@ public sealed class PluginInstallerService : IPluginInstallerService
             PermissionsJson = JsonSerializer.Serialize(manifest.Permissions),
             ExtensionPointsJson = JsonSerializer.Serialize(manifest.ExtensionPoints),
             DependenciesJson = JsonSerializer.Serialize(manifest.Dependencies.Select(d => d.ToString()).ToArray()),
+            NotificationKindsJson = JsonSerializer.Serialize(manifest.NotificationKinds),
             InstalledAtUtc = existing?.InstalledAtUtc ?? now,
             UpdatedAtUtc = now
         };
@@ -362,6 +363,7 @@ public sealed class PluginInstallerService : IPluginInstallerService
                 PermissionsJson = JsonSerializer.Serialize(manifest.Permissions),
                 ExtensionPointsJson = JsonSerializer.Serialize(manifest.ExtensionPoints),
                 DependenciesJson = JsonSerializer.Serialize(manifest.Dependencies.Select(d => d.ToString()).ToArray()),
+                NotificationKindsJson = JsonSerializer.Serialize(manifest.NotificationKinds),
                 InstalledAtUtc = now
             }
             : new PluginStatusRecord
@@ -381,6 +383,7 @@ public sealed class PluginInstallerService : IPluginInstallerService
                 PermissionsJson = existing.PermissionsJson,
                 ExtensionPointsJson = existing.ExtensionPointsJson,
                 DependenciesJson = existing.DependenciesJson,
+                NotificationKindsJson = existing.NotificationKindsJson,
                 InstalledAtUtc = existing.InstalledAtUtc
             };
 

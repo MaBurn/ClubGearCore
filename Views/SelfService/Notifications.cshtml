@@ -1,0 +1,85 @@
+@using ClubGear.Services.Abstractions
+@model MemberNotificationPreferencesView
+@{
+    ViewData["Title"] = "Benachrichtigungen";
+    var index = 0;
+}
+
+<div class="cg-page cg-page--selfservice">
+    <section class="cg-page-section">
+        <h1 class="cg-page-title mb-3">@ViewData["Title"]</h1>
+
+        @if (TempData["Success"] is string success)
+        {
+            <div class="alert alert-success alert-dismissible fade show" role="alert">
+                @success
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Schließen"></button>
+            </div>
+        }
+
+        <p class="text-muted">
+            Plugins können dir Benachrichtigungen schicken. Im Posteingang kommen sie immer an;
+            hier wählst du, über welche weiteren Kanäle du sie zusätzlich erhältst.
+        </p>
+
+        @if (Model.Kinds.Count == 0)
+        {
+            <div class="cg-panel p-3">Derzeit verschickt kein aktives Plugin Benachrichtigungen.</div>
+        }
+        else
+        {
+            <form asp-controller="SelfService" asp-action="Notifications" method="post">
+                @foreach (var group in Model.Kinds.GroupBy(k => k.ModuleId))
+                {
+                    <section class="cg-panel p-3 mb-3">
+                        <h2 class="h5">@group.First().ModuleDisplayName</h2>
+                        <table class="table align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Benachrichtigung</th>
+                                    <th scope="col" class="text-center">Posteingang</th>
+                                    @foreach (var channel in Model.Channels)
+                                    {
+                                        <th scope="col" class="text-center">@channel.DisplayName</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var kind in group)
+                                {
+                                    <tr>
+                                        <th scope="row" class="fw-normal">@kind.DisplayName</th>
+                                        <td class="text-center">
+                                            <input type="checkbox" class="form-check-input" checked disabled
+                                                   aria-label="@kind.DisplayName: Posteingang (immer aktiv)" />
+                                        </td>
+                                        @foreach (var channel in Model.Channels)
+                                        {
+                                            var i = index++;
+                                            <td class="text-center">
+                                                <input type="hidden" name="Choices[@i].ModuleId" value="@kind.ModuleId" />
+                                                <input type="hidden" name="Choices[@i].Kind" value="@kind.Kind" />
+                                                <input type="hidden" name="Choices[@i].Channel" value="@channel.Channel" />
+                                                <input type="checkbox" class="form-check-input" name="Choices[@i].Enabled" value="true"
+                                                       checked="@kind.Enabled.GetValueOrDefault(channel.Channel)"
+                                                       aria-label="@kind.DisplayName: @channel.DisplayName" />
+                                                <input type="hidden" name="Choices[@i].Enabled" value="false" />
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </section>
+                }
+
+                @if (Model.Channels.Count > 0)
+                {
+                    <button type="submit" class="btn btn-primary">Speichern</button>
+                }
+            </form>
+        }
+
+        <a asp-action="Index" class="btn btn-link mt-3 px-0">Zurück zur Übersicht</a>
+    </section>
+</div>

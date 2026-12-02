@@ -4,6 +4,7 @@ using ClubGear.Plugin.Contracts;
 using ClubGear.Models;
 using ClubGear.Services.Abstractions;
 using ClubGear.Services.Plugins;
+using ClubGear.Services.Plugins.Manifest;
 
 namespace ClubGear.Services.Plugins.Runtime;
 
@@ -75,6 +76,38 @@ public sealed class PluginLoader
                     + $"{compatibility.Reason}");
             }
 
+            // CORE-04. The code manifest is what the runtime uses, so its notification kinds pass
+            // the same rules plugin.json passed at install, and may not exceed what install stored
+            // from plugin.json and the admin was shown: no extra kind, no extra default channel.
+            var kindErrors = new List<string>();
+            PluginNotificationKindRules.Normalize(module.Manifest.NotificationKinds, kindErrors);
+            if (kindErrors.Count > 0)
+            {
+                loadContext.Unload();
+                return PluginLoadResult.CreateFailure(
+                    $"Plugin '{record.Key}' deklariert ungültige Benachrichtigungsarten: {string.Join(" ", kindErrors)}");
+            }
+
+            var undeclaredKind = FindKindBeyondInstalled(module.Manifest.NotificationKinds, record.NotificationKindsJson);
+            if (undeclaredKind is not null)
+            {
+                loadContext.Unload();
+                return PluginLoadResult.CreateFailure(
+                    $"Plugin '{record.Key}' deklariert im Code die Benachrichtigungsart '{undeclaredKind}' "
+                    + "anders als bei der Installation in plugin.json angegeben.");
+            }
+
+            // The runtime checks grants against the code manifest's permissions, while the admin
+            // sees and assigns the ones install stored from plugin.json. The code may not add any.
+            var undeclaredPermission = FindPermissionBeyondInstalled(module.Manifest.Permissions, record.PermissionsJson);
+            if (undeclaredPermission is not null)
+            {
+                loadContext.Unload();
+                return PluginLoadResult.CreateFailure(
+                    $"Plugin '{record.Key}' deklariert im Code die Berechtigung '{undeclaredPermission}', "
+                    + "die bei der Installation nicht in plugin.json stand.");
+            }
+
             var collector = new PluginContributionCollector();
             module.RegisterContributions(collector);
 
@@ -90,6 +123,22 @@ public sealed class PluginLoader
                 return PluginLoadResult.CreateFailure(
                     $"Plugin '{record.Key}' deklariert die unbekannte Capability '{unknownCapability.Key}'. "
                     + $"Erlaubt sind: {string.Join(", ", PluginCapabilityKeys.All.OrderBy(key => key, StringComparer.Ordinal))}.");
+            }
+
+            // Contract 1.18.0. A member slot's RequiredPermission must be one the manifest declares;
+            // otherwise no user could ever be granted it and the check would be meaningless.
+            var undeclaredSlotPermission = collector.MemberProviders
+                .Select(provider => provider.RequiredPermission)
+                .FirstOrDefault(permission => permission is not null
+                    // Ordinal: grants are compared exactly, so a case mismatch could never be satisfied.
+                    && !module.Manifest.Permissions.Contains(permission, StringComparer.Ordinal));
+
+            if (undeclaredSlotPermission is not null)
+            {
+                loadContext.Unload();
+                return PluginLoadResult.CreateFailure(
+                    $"Plugin '{record.Key}' verlangt fuer einen Mitglieds-Slot die Berechtigung "
+                    + $"'{undeclaredSlotPermission}', die das Manifest nicht deklariert.");
             }
 
             // CORE-16. Every type the plugin declares as a contribution is gated before it can be
@@ -187,6 +236,75 @@ public sealed class PluginLoader
 
         error = $"Entry Point '{entryPoint}' wurde im Plugin-Paket nicht gefunden.";
         return null;
+    }
+
+    /// <summary>
+    /// CORE-04. Returns the key of the first code-declared kind that install did not store from
+    /// plugin.json, or that names a default channel install did not store; <c>null</c> when every
+    /// code kind lies within the installed ones. Unreadable stored kinds count as none.
+    /// </summary>
+    internal static string? FindKindBeyondInstalled(
+        IReadOnlyList<PluginNotificationKind>? codeKinds,
+        string? installedKindsJson)
+    {
+        if (codeKinds is null || codeKinds.Count == 0)
+        {
+            return null;
+        }
+
+        IReadOnlyList<PluginNotificationKind> installed;
+        try
+        {
+            installed = System.Text.Json.JsonSerializer.Deserialize<List<PluginNotificationKind>>(
+                string.IsNullOrWhiteSpace(installedKindsJson) ? "[]" : installedKindsJson) ?? [];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            installed = [];
+        }
+
+        foreach (var kind in codeKinds)
+        {
+            var match = installed.FirstOrDefault(
+                candidate => candidate is not null && string.Equals(candidate.Key, kind.Key, StringComparison.Ordinal));
+            var installedChannels = match?.DefaultChannels ?? [];
+            if (match is null
+                || (kind.DefaultChannels ?? []).Any(channel => !installedChannels.Contains(channel, StringComparer.Ordinal)))
+            {
+                return kind.Key;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the first code-declared permission that install did not store from plugin.json;
+    /// <c>null</c> when all lie within the stored ones. Case-insensitive like the permission
+    /// facade. Unreadable stored permissions count as none.
+    /// </summary>
+    internal static string? FindPermissionBeyondInstalled(
+        IReadOnlyCollection<string>? codePermissions,
+        string? installedPermissionsJson)
+    {
+        if (codePermissions is null || codePermissions.Count == 0)
+        {
+            return null;
+        }
+
+        string[] installed;
+        try
+        {
+            installed = System.Text.Json.JsonSerializer.Deserialize<string[]>(
+                string.IsNullOrWhiteSpace(installedPermissionsJson) ? "[]" : installedPermissionsJson) ?? [];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            installed = [];
+        }
+
+        return codePermissions.FirstOrDefault(
+            permission => !installed.Contains(permission, StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>

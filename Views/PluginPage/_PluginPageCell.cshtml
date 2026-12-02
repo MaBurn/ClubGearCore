@@ -1,0 +1,40 @@
+@using ClubGear.Plugin.Contracts
+@using ClubGear.Services.Core
+@model (PluginPageColumn Column, string? Value, IReadOnlyDictionary<string, PluginFileReference> Files)
+@*
+    The one renderer for a plugin cell value: list cells, group header fields and the Detail view.
+    Plugin text is untrusted and only ever Razor-encoded; file references go through
+    _PluginFileCell.cshtml, which renders only files the host knows for this module. Badge classes
+    come only from the host's tone mapping, and the badge always shows its text. Only columns that
+    opt in (IsDateColumn, IsSignedAmountColumn, StatusBadges) are reinterpreted; every other cell renders verbatim.
+*@
+@{
+    var value = Model.Value ?? "";
+}
+@if (Model.Column.IsFileColumn)
+{
+    <partial name="~/Views/PluginPage/_PluginFileCell.cshtml" model="(value, Model.Files)" />
+}
+else if (Model.Column.IsIconColumn && !string.IsNullOrWhiteSpace(value))
+{
+    <i class="bi @value" aria-hidden="true"></i>
+}
+else if (Model.Column.StatusBadges is { } badges)
+{
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        <span class="badge @PluginPageRenderRules.BadgeClass(PluginPageRenderRules.BadgeTone(badges, value))">@value</span>
+    }
+}
+else if (Model.Column.IsDateColumn && ClubTime.FormatDateCell(value) is { DateTime: not null } date)
+{
+    <time datetime="@date.DateTime">@date.Text</time>
+}
+else if (Model.Column is { IsSignedAmountColumn: true, IsDateColumn: false } && PluginPageRenderRules.FormatSignedAmount(value) is { } amount)
+{
+    <span class="cg-plugin-amount@(amount.Sign > 0 ? " text-success" : amount.Sign < 0 ? " text-danger" : "")">@amount.Text</span>
+}
+else if (value.Length > 0)
+{
+    <span class="cg-plugin-cell-text">@value</span>
+}

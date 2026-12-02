@@ -16,8 +16,6 @@ public sealed class MemberModelTests
         Assert.NotNull(memberType.GetProperty(nameof(Member.Leaved)));
         Assert.NotNull(memberType.GetProperty(nameof(Member.LastUpdated)));
         Assert.NotNull(memberType.GetProperty(nameof(Member.IsDeceased)));
-        Assert.NotNull(memberType.GetProperty(nameof(Member.NotifyViaEmail)));
-        Assert.NotNull(memberType.GetProperty(nameof(Member.NotifyViaMatrix)));
         Assert.NotNull(memberType.GetProperty(nameof(Member.DataprivacyAccepted)));
         Assert.NotNull(memberType.GetProperty(nameof(Member.NewsletterConsent)));
         Assert.NotNull(memberType.GetProperty(nameof(Member.ProfileImagePath)));
@@ -41,6 +39,14 @@ public sealed class MemberModelTests
         Assert.Null(memberType.GetProperty("MembershipDiscount"));
         Assert.Null(memberType.GetProperty("FamilyMembership"));
         Assert.Null(memberType.GetProperty("MainMemberId"));
+    }
+
+    [Fact]
+    public void Member_NoLongerExposesRetiredNotificationFlags()
+    {
+        // CORE-04 (K-02): replaced by MemberNotificationPreferences; the columns stay as shadow properties.
+        Assert.Null(typeof(Member).GetProperty("NotifyViaEmail"));
+        Assert.Null(typeof(Member).GetProperty("NotifyViaMatrix"));
     }
 
     [Fact]

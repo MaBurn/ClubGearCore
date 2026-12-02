@@ -10,25 +10,23 @@
 {
     <div class="modal fade" id="member-plugin-action-modal" tabindex="-1" aria-hidden="true" data-plugin-action-endpoint="@actionEndpoint">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
-            <div class="modal-content">
-                <form data-plugin-action-form>
-                    <div class="modal-header">
-                        <div>
-                            <h2 class="modal-title h5 mb-1" data-plugin-action-modal-title>Plugin-Aktion</h2>
-                            <p class="text-muted small mb-0" data-plugin-action-modal-meta></p>
-                        </div>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schliessen"></button>
+            <form class="modal-content" data-plugin-action-form>
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 mb-1" data-plugin-action-modal-title>Plugin-Aktion</h2>
+                        <p class="text-muted small mb-0" data-plugin-action-modal-meta></p>
                     </div>
-                    <div class="modal-body">
-                        <div class="alert alert-danger d-none" role="alert" data-plugin-action-summary></div>
-                        <div class="row g-3" data-plugin-action-fields></div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
-                        <button type="submit" class="btn btn-primary" data-plugin-action-submit>Ausfuehren</button>
-                    </div>
-                </form>
-            </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-danger d-none" role="alert" data-plugin-action-summary></div>
+                    <div class="row g-3" data-plugin-action-fields></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
+                    <button type="submit" class="btn btn-primary" data-plugin-action-submit>Ausführen</button>
+                </div>
+            </form>
         </div>
     </div>
 }

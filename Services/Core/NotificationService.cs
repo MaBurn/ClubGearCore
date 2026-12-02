@@ -17,6 +17,9 @@ public class NotificationService : INotificationService
     /// <summary>Notification-record status used for a send that reached the channel and failed.</summary>
     public const string FailedStatus = "Failed";
 
+    /// <summary>Body stored instead of the text of a message that carries a secret.</summary>
+    public const string RedactedBody = "(Inhalt aus Sicherheitsgründen nicht gespeichert)";
+
     /// <summary>Error text reported to the caller when a send is suppressed.</summary>
     public const string SuppressedMessage = "Empfängeradresse ungültig – Versand unterdrückt";
 
@@ -38,6 +41,10 @@ public class NotificationService : INotificationService
     {
         ArgumentNullException.ThrowIfNull(message);
 
+        // Every send, core included, gets an opaque delivery id. A later channel provider reports
+        // it back, and the host resolves it to the inbox message (CORE-13).
+        message = message with { DeliveryId = message.DeliveryId ?? Guid.NewGuid().ToString("N") };
+
         // Suppression guard: runs before the channel is resolved or touched, so no transport ever
         // sees a recipient that is known to be undeliverable. Every core and plugin send funnels
         // through here (plugins via ExtensionNotificationFacade), so the guard covers them all.
@@ -45,10 +52,11 @@ public class NotificationService : INotificationService
             && await IsRecipientInvalidAsync(message.Recipient, cancellationToken))
         {
             var suppressed = new NotificationResult(false, message.Channel, message.Recipient, SuppressedMessage);
+            // No address and no subject in the log; the delivery id leads to the record.
             _logger.LogWarning(
-                "E-Mail an {Recipient} unterdrueckt: Adresse ist als ungueltig markiert (Betreff: {Subject})",
-                message.Recipient,
-                message.Subject);
+                "Zustellung über {Channel} unterdrückt: Adresse ist als ungültig markiert (Zustellung {DeliveryId})",
+                message.Channel,
+                message.DeliveryId);
             await PersistAsync(message, suppressed, SuppressedStatus, cancellationToken);
             return suppressed;
         }
@@ -85,15 +93,22 @@ public class NotificationService : INotificationService
         string status,
         CancellationToken cancellationToken)
     {
+        // A plugin-originated row keeps neither body nor address: the inbox holds the text, and the
+        // address never leaves the host's member record.
+        var fromPlugin = message.SourceModuleId is not null;
         var row = new NotificationRecord
         {
             Channel = result.Channel,
-            Recipient = result.Recipient,
+            Recipient = fromPlugin ? $"member:{message.MemberId}" : result.Recipient,
             Subject = message.Subject,
-            Body = message.Body,
+            Body = fromPlugin ? string.Empty : message.RedactBody ? RedactedBody : message.Body,
             Status = status,
             Error = result.Error,
-            CorrelationId = message.CorrelationId
+            CorrelationId = message.CorrelationId,
+            DeliveryId = message.DeliveryId,
+            MessageId = result.MessageId ?? message.InboxMessageId,
+            SourceModuleId = message.SourceModuleId,
+            MemberId = message.MemberId
         };
 
         _dbContext.NotificationRecords.Add(row);

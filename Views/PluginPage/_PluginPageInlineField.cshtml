@@ -1,0 +1,88 @@
+@using System.Globalization
+@using ClubGear.Plugin.Contracts
+@model (PluginFieldSchema Field, string? Value, string FormId, string ControlId, string Label)
+@{
+    // One compact control of an inline create row, bound to the group's hidden form through the form
+    // attribute (native Enter-submit and required). Plugin text is Razor-encoded; Secret, File and
+    // Member fields arrive without a value (PluginPageRenderRules.PresetValue). The visually hidden label
+    // names the control after its column; the feedback element receives field errors via textContent.
+    var field = Model.Field;
+    var c = field.Constraints;
+    var feedbackId = $"{Model.ControlId}-feedback";
+    var fieldKey = field.Key;
+    var required = field.Required;
+    var placeholder = string.IsNullOrEmpty(field.Placeholder) ? null : field.Placeholder;
+    var title = string.IsNullOrEmpty(field.HelpText) ? null : field.HelpText;
+    // Contract 1.23.0: wwwroot/js/plugin-searchable-select.js turns a marked Select/Combo into a filtering combobox.
+    var searchable = field.Searchable ? "" : null;
+}
+<label class="visually-hidden" for="@Model.ControlId">@Model.Label</label>
+@switch (field.InputType)
+{
+    case PluginSchemaFieldType.Boolean:
+        <input class="form-check-input" type="checkbox" id="@Model.ControlId" form="@Model.FormId"
+               data-plugin-page-action-field="@fieldKey" aria-describedby="@feedbackId" title="@title"
+               required="@required" checked="@(string.Equals(Model.Value, "true", StringComparison.OrdinalIgnoreCase))" />
+        break;
+    case PluginSchemaFieldType.MultilineText:
+        <textarea class="form-control form-control-sm" rows="1" id="@Model.ControlId" form="@Model.FormId"
+                  data-plugin-page-action-field="@fieldKey" aria-describedby="@feedbackId" title="@title"
+                  required="@required" placeholder="@placeholder" minlength="@c?.MinLength" maxlength="@c?.MaxLength">@Model.Value</textarea>
+        break;
+    case PluginSchemaFieldType.Number:
+        <input class="form-control form-control-sm" type="number" step="any" id="@Model.ControlId" form="@Model.FormId"
+               data-plugin-page-action-field="@fieldKey" aria-describedby="@feedbackId" title="@title"
+               required="@required" placeholder="@placeholder" min="@c?.Min?.ToString(CultureInfo.InvariantCulture)" max="@c?.Max?.ToString(CultureInfo.InvariantCulture)" value="@Model.Value" />
+        break;
+    case PluginSchemaFieldType.Date:
+        <input class="form-control form-control-sm" type="date" id="@Model.ControlId" form="@Model.FormId"
+               data-plugin-page-action-field="@fieldKey" aria-describedby="@feedbackId" title="@title"
+               required="@required" min="@c?.DateMin" max="@c?.DateMax" value="@Model.Value" />
+        break;
+    case PluginSchemaFieldType.Select:
+        <select class="form-select form-select-sm" id="@Model.ControlId" form="@Model.FormId"
+                data-plugin-page-action-field="@fieldKey" aria-describedby="@feedbackId" title="@title" required="@required"
+                data-plugin-searchable="@searchable">
+            <option value="">Bitte wählen</option>
+            @foreach (var option in field.Options ?? [])
+            {
+                <option value="@option.Value" selected="@(option.Value == Model.Value)">@option.Label</option>
+            }
+        </select>
+        break;
+    case PluginSchemaFieldType.Member:
+        // CORE-56. The search box fills the select, which carries the member id
+        // (wwwroot/js/plugin-member-picker.js). Module, page and command come from the form.
+        var memberStatusId = $"{Model.ControlId}-status";
+        <input class="form-control form-control-sm mb-1" type="search" form="@Model.FormId" autocomplete="off"
+               data-plugin-member-search data-field-key="@fieldKey" aria-controls="@Model.ControlId"
+               aria-describedby="@memberStatusId" aria-label="@Model.Label suchen" title="@title"
+               placeholder="Name oder Mitgliedsnummer (mind. 3 Zeichen)" />
+        <select class="form-select form-select-sm" id="@Model.ControlId" form="@Model.FormId"
+                data-plugin-page-action-field="@fieldKey" aria-describedby="@feedbackId" required="@required">
+            <option value="">Bitte suchen</option>
+        </select>
+        <div class="form-text small" id="@memberStatusId" aria-live="polite"></div>
+        break;
+    default:
+        // Text, Combo and Secret (password, never prefilled). File fields never reach an inline row.
+        var isSecret = field.InputType == PluginSchemaFieldType.Secret;
+        var listId = field.InputType == PluginSchemaFieldType.Combo ? $"{Model.ControlId}-list" : null;
+        <input class="form-control form-control-sm" type="@(isSecret ? "password" : "text")" id="@Model.ControlId" form="@Model.FormId"
+               data-plugin-page-action-field="@fieldKey" aria-describedby="@feedbackId" title="@title"
+               autocomplete="@(isSecret ? "new-password" : null)" list="@listId"
+               required="@required" placeholder="@placeholder" minlength="@c?.MinLength" maxlength="@c?.MaxLength"
+               pattern="@c?.RegexPattern" value="@(isSecret ? null : Model.Value)"
+               data-plugin-searchable="@(listId is null ? null : searchable)" />
+        if (listId is not null)
+        {
+            <datalist id="@listId">
+                @foreach (var option in field.Options ?? [])
+                {
+                    <option value="@option.Value">@option.Label</option>
+                }
+            </datalist>
+        }
+        break;
+}
+<div class="invalid-feedback" id="@feedbackId" data-plugin-page-action-feedback="@fieldKey"></div>

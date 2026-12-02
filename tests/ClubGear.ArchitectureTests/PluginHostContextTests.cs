@@ -124,6 +124,49 @@ public sealed class PluginHostContextTests
         Assert.Null(detail.MembershipBillingInterval);
     }
 
+    [Fact]
+    public async Task Roles_WithoutDelegates_AnswersFalseAndEmpty()
+    {
+        var hostContext = new PluginHostContext(
+            new PluginManifest(
+                "plugin.host.roles",
+                "Host Roles",
+                new Version(1, 0, 0),
+                "Plugin Tests",
+                "MIT",
+                "Plugin.EntryPoint",
+                ">=1.0.0",
+                Array.Empty<string>(),
+                Array.Empty<string>()),
+            new FakeMemberFeatureService(),
+            new FakePluginDataStore());
+
+        Assert.False(await hostContext.Roles.IsInRoleAsync("Kassenwart"));
+        Assert.Empty(await hostContext.Roles.GetRolesAsync());
+    }
+
+    [Fact]
+    public async Task Roles_DefaultImplementation_AnswersFalseAndEmpty_ForContextWrittenAgainst120()
+    {
+        IPluginHostContext context = new ContextWrittenAgainst120();
+
+        Assert.False(await context.Roles.IsInRoleAsync("Kassenwart"));
+        Assert.Empty(await context.Roles.GetRolesAsync());
+    }
+
+    /// <summary>A plugin test double written against 1.20.0: it does not implement Roles.</summary>
+    private sealed class ContextWrittenAgainst120 : IPluginHostContext
+    {
+        public IPluginMetadataFacade Metadata => throw new NotSupportedException();
+        public IPluginMemberReader Members => throw new NotSupportedException();
+        public IPluginMemberActionFacade MemberActions => throw new NotSupportedException();
+        public IPluginDataStore Persistence => throw new NotSupportedException();
+        public IPluginPermissionFacade Permissions => throw new NotSupportedException();
+        public IPluginActorFacade Actor => throw new NotSupportedException();
+        public IPluginFileFacade Files => throw new NotSupportedException();
+        public IPluginNotificationFacade Notifications => throw new NotSupportedException();
+    }
+
     private sealed class FakeMemberFeatureService : IMemberFeatureService
     {
         private readonly Member? _member;

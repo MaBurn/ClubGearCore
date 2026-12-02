@@ -142,6 +142,65 @@ public sealed class PluginAdminQueryServiceTests
         Assert.Equal(2, result.AppliedMigrationCount);
     }
 
+    [Fact]
+    public async Task GetPluginStatus_SurfacesDeclaredNotificationKinds_FromTheInstalledRecord()
+    {
+        await using var fixture = await CreateFixtureAsync();
+
+        await fixture.Store.UpsertAsync(new PluginStatusRecord
+        {
+            Key = "plugin.notifying",
+            DisplayName = "Notifying Plugin",
+            Version = "1.0.0",
+            Author = "Plugin Tests",
+            License = "MIT",
+            EntryPoint = "Notifying.Plugin",
+            RequiredCoreVersion = ">=1.13.0",
+            InstallSource = "zip",
+            PackageHash = "N",
+            PackagePath = "/tmp/plugin-notifying.zip",
+            IsActive = false,
+            NotificationKindsJson = JsonSerializer.Serialize(new[]
+            {
+                new Plugin.Contracts.PluginNotificationKind("rental.due", "Faellig", ["email"])
+            }),
+            InstalledAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow
+        });
+
+        var status = fixture.Service.GetPluginStatus("plugin.notifying");
+
+        var kind = Assert.Single(status!.NotificationKinds);
+        Assert.Equal("rental.due", kind.Key);
+        Assert.Equal("Faellig", kind.DisplayName);
+        Assert.Equal(["email"], kind.DefaultChannels);
+    }
+
+    [Fact]
+    public async Task GetPluginStatus_FallsBackToRuntimeManifestKinds_WhenNotInstalled()
+    {
+        await using var fixture = await CreateFixtureAsync();
+        RegisterRuntime(fixture.Registry, new NotifyingRuntimeModule());
+
+        var status = fixture.Service.GetPluginStatus("plugin.runtime.notifying");
+
+        Assert.Equal("runtime.event", Assert.Single(status!.NotificationKinds).Key);
+    }
+
+    private sealed class NotifyingRuntimeModule : Plugin.Contracts.IPluginModule
+    {
+        public Plugin.Contracts.PluginManifest Manifest { get; } = new Plugin.Contracts.PluginManifest(
+            "plugin.runtime.notifying", "Runtime Notifying", new Version(1, 0, 0), "Tests", "MIT",
+            "Runtime.Notifying", ">=1.13.0", [], [])
+        {
+            NotificationKinds = [new Plugin.Contracts.PluginNotificationKind("runtime.event", "Ereignis", [])]
+        };
+
+        public void RegisterContributions(Plugin.Contracts.IPluginContributionSink sink)
+        {
+        }
+    }
+
     private static void RegisterRuntime(PluginRegistry registry, Plugin.Contracts.IPluginModule module)
     {
         var sink = new RecordingContributionSink();

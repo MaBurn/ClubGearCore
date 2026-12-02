@@ -28,12 +28,14 @@ public interface IMessageService
     /// <summary>
     /// Appends a message. A member author must be a participant with <see cref="MessageParticipant.CanPost"/>;
     /// system and service authors bypass that, because a notification thread has no posting members.
+    /// <paramref name="linkUrl"/> is a host-built link the inbox shows next to the message.
     /// </summary>
     Task<Message> PostAsync(
         long threadId,
         string body,
         string authorKind = MessageAuthorKinds.System,
         int? authorMemberId = null,
+        string? linkUrl = null,
         CancellationToken ct = default);
 
     /// <summary>Threads the member participates in, newest activity first, with unread counts.</summary>

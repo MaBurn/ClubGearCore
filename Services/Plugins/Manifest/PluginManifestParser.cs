@@ -31,6 +31,7 @@ public sealed class PluginManifestParser
             var author = ReadOptionalString(root, "author") ?? "Unknown";
             var license = ReadOptionalString(root, "license") ?? "Unspecified";
             var category = ReadOptionalString(root, "category") ?? "General";
+            var price = ReadOptionalDecimal(root, "price", errors);
             var permissions = ReadStringArray(root, "permissions", errors);
             var extensionPoints = ReadStringArray(root, "extensionPoints", errors);
             ValidateExtensionPoints(extensionPoints, errors);
@@ -49,6 +50,8 @@ public sealed class PluginManifestParser
                 }
             }
 
+            var notificationKinds = PluginNotificationKindRules.Normalize(ReadNotificationKinds(root, errors), errors);
+
             var version = ParseVersion(versionRaw, "version", errors);
             ValidateRequiredCoreVersion(requiredCoreVersion, errors);
 
@@ -66,7 +69,7 @@ public sealed class PluginManifestParser
                 entryPoint!,
                 requiredCoreVersion,
                 permissions,
-                extensionPoints) with { Category = category, Dependencies = dependencies };
+                extensionPoints) with { Category = category, Dependencies = dependencies, NotificationKinds = notificationKinds, Price = price };
 
             return PluginManifestValidationResult.Success(manifest);
         }
@@ -104,6 +107,34 @@ public sealed class PluginManifestParser
             : null;
     }
 
+    private static decimal? ReadOptionalDecimal(JsonElement root, string propertyName, List<string> errors)
+    {
+        if (!root.TryGetProperty(propertyName, out var property))
+        {
+            return null;
+        }
+
+        if (property.ValueKind != JsonValueKind.Number)
+        {
+            errors.Add($"Property '{propertyName}' must be a number.");
+            return null;
+        }
+
+        if (!property.TryGetDecimal(out var value))
+        {
+            errors.Add($"Property '{propertyName}' is out of range.");
+            return null;
+        }
+
+        if (value < 0)
+        {
+            errors.Add($"Property '{propertyName}' must not be negative.");
+            return null;
+        }
+
+        return value;
+    }
+
     private static IReadOnlyList<string> ReadStringArray(JsonElement root, string propertyName, List<string> errors)
     {
         if (!root.TryGetProperty(propertyName, out var property))
@@ -137,6 +168,53 @@ public sealed class PluginManifestParser
         }
 
         return values;
+    }
+
+    // CORE-04. A missing array means the plugin declares no notification kinds. Shape errors are
+    // collected here; the key, displayName and channel rules live in PluginNotificationKindRules.
+    private static IReadOnlyList<PluginNotificationKind> ReadNotificationKinds(JsonElement root, List<string> errors)
+    {
+        if (!root.TryGetProperty("notificationKinds", out var property))
+        {
+            return Array.Empty<PluginNotificationKind>();
+        }
+
+        if (property.ValueKind != JsonValueKind.Array)
+        {
+            errors.Add("Property 'notificationKinds' must be an array of objects.");
+            return Array.Empty<PluginNotificationKind>();
+        }
+
+        var kinds = new List<PluginNotificationKind>();
+        foreach (var item in property.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                errors.Add("Property 'notificationKinds' must contain only objects.");
+                return Array.Empty<PluginNotificationKind>();
+            }
+
+            var channels = new List<string>();
+            if (item.TryGetProperty("defaultChannels", out var rawChannels))
+            {
+                if (rawChannels.ValueKind != JsonValueKind.Array
+                    || rawChannels.EnumerateArray().Any(channel => channel.ValueKind != JsonValueKind.String))
+                {
+                    errors.Add("Property 'notificationKinds[].defaultChannels' must be an array of strings.");
+                }
+                else
+                {
+                    channels.AddRange(rawChannels.EnumerateArray().Select(channel => channel.GetString() ?? string.Empty));
+                }
+            }
+
+            kinds.Add(new PluginNotificationKind(
+                ReadOptionalString(item, "key") ?? string.Empty,
+                ReadOptionalString(item, "displayName") ?? string.Empty,
+                channels));
+        }
+
+        return kinds;
     }
 
     private static Version? ParseVersion(string? value, string propertyName, List<string> errors)

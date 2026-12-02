@@ -216,6 +216,187 @@ public sealed class PluginPagePagingContractTests
     }
 
     // ---------------------------------------------------------------------------------------
+    // Contract 1.20.0: grouped sort (GroupKey)
+    // ---------------------------------------------------------------------------------------
+
+    private static IReadOnlyDictionary<string, string?> GroupRow(string? groupKey, string name)
+        => new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = groupKey, ["name"] = name };
+
+    [Theory]
+    [InlineData(PluginSortDirection.Ascending, new[] { "B-head", "b1", "b2", "A-head", "a1", "a3", "solo", "Z-head" })]
+    [InlineData(PluginSortDirection.Descending, new[] { "B-head", "b2", "b1", "A-head", "a3", "a1", "solo", "Z-head" })]
+    public void SortAndPageInMemory_WithGroupKey_KeepsHeadersFirst_AndGroupOrder(PluginSortDirection direction, string[] expected)
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, string?>> rows =
+        [
+            GroupRow("b", "B-head"),
+            GroupRow("b", "b2"),
+            GroupRow("a", "A-head"),
+            GroupRow("a", "a3"),
+            GroupRow("b", "b1"),   // returned out of place: still sorted into its group
+            GroupRow(null, "solo"), // no key: its own partition, in place
+            GroupRow("a", "a1"),
+            GroupRow("z", "Z-head"), // header-only group
+        ];
+
+        var page = PluginPageRows.SortAndPageInMemory(
+            rows, new PluginPageQuery { SortKey = "name", SortDirection = direction });
+
+        Assert.Equal(expected, page.Rows.Select(r => r["name"]));
+        Assert.Equal(8, page.TotalCount);
+    }
+
+    [Fact]
+    public void SortAndPageInMemory_WithGroupKey_PagesTheFlattenedGroups()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, string?>> rows =
+            [GroupRow("a", "head"), GroupRow("a", "z"), GroupRow("a", "m")];
+
+        var page = PluginPageRows.SortAndPageInMemory(
+            rows, new PluginPageQuery { SortKey = "name", PageSize = 2, Page = 1 });
+
+        Assert.Equal(["head", "m"], page.Rows.Select(r => r["name"]));
+        Assert.Equal(3, page.TotalCount);
+    }
+
+    [Fact]
+    public void SortAndPageInMemory_WithGroupTitleOnly_KeepsTheGlobalSortAndPaging()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, string?>> rows =
+        [
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupTitle] = "Konto", ["name"] = "zeta" },
+            new Dictionary<string, string?> { ["name"] = "beta" },
+            new Dictionary<string, string?> { ["name"] = "alpha" },
+        ];
+
+        var page = PluginPageRows.SortAndPageInMemory(
+            rows, new PluginPageQuery { SortKey = "name", PageSize = 2, Page = 1 });
+
+        Assert.Equal(["alpha", "beta"], page.Rows.Select(r => r["name"]));
+        Assert.Equal(3, page.TotalCount);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Contract 1.20.0: date sort (SortAsDate)
+    // ---------------------------------------------------------------------------------------
+
+    private static IReadOnlyList<IReadOnlyDictionary<string, string?>> DateRows(params string?[] values)
+        => values.Select((v, i) => (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?> { ["id"] = $"r{i}", ["at"] = v }).ToList();
+
+    [Theory]
+    [InlineData(PluginSortDirection.Ascending, new[] { "02.01.2026", "2026-01-03", "2026-01-10T08:00:00Z", "10.01.2026 09:30", "2026-02-01T00:00:00+01:00", "bald", "unbekannt", "", null })]
+    [InlineData(PluginSortDirection.Descending, new[] { "2026-02-01T00:00:00+01:00", "10.01.2026 09:30", "2026-01-10T08:00:00Z", "2026-01-03", "02.01.2026", "bald", "unbekannt", "", null })]
+    public void SortAndPageInMemory_SortAsDate_OrdersByInstant_UnparseableNext_EmptyLast(PluginSortDirection direction, string?[] expected)
+    {
+        // "bald" comes before "unbekannt" in the input: unparseable cells keep their input order.
+        var rows = DateRows("10.01.2026 09:30", "bald", "", "2026-01-03", "2026-02-01T00:00:00+01:00", null, "unbekannt", "2026-01-10T08:00:00Z", "02.01.2026");
+
+        var page = PluginPageRows.SortAndPageInMemory(
+            rows, new PluginPageQuery { SortKey = "at", SortDirection = direction, SortAsDate = true });
+
+        Assert.Equal(expected, page.Rows.Select(r => r["at"]));
+    }
+
+    [Fact]
+    public void SortAndPageInMemory_WithoutSortAsDate_KeepsTheTextOrder()
+    {
+        var rows = DateRows("10.01.2025", "02.02.2026");
+
+        var text = PluginPageRows.SortAndPageInMemory(rows, new PluginPageQuery { SortKey = "at" });
+        var date = PluginPageRows.SortAndPageInMemory(rows, new PluginPageQuery { SortKey = "at", SortAsDate = true });
+
+        Assert.Equal(["02.02.2026", "10.01.2025"], text.Rows.Select(r => r["at"]));
+        Assert.Equal(["10.01.2025", "02.02.2026"], date.Rows.Select(r => r["at"]));
+    }
+
+    [Fact]
+    public void SortAndPageInMemory_SortAsDate_AppliesInsideGroupPartitions()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, string?>> rows =
+        [
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "Kopf" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "05.03.2026" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "2025-12-24" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "2026-01-01T12:00" },
+        ];
+
+        var page = PluginPageRows.SortAndPageInMemory(
+            rows, new PluginPageQuery { SortKey = "at", SortAsDate = true });
+
+        Assert.Equal(["Kopf", "2025-12-24", "2026-01-01T12:00", "05.03.2026", ""], page.Rows.Select(r => r["at"]));
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Contract 1.21.0: amount sort (SortAsNumber)
+    // ---------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(PluginSortDirection.Ascending, new[] { "-10", "-2", "0", "3", "100", "viel", "1,5", "", null })]
+    [InlineData(PluginSortDirection.Descending, new[] { "100", "3", "0", "-2", "-10", "viel", "1,5", "", null })]
+    public void SortAndPageInMemory_SortAsNumber_OrdersByAmount_UnparseableNext_EmptyLast(PluginSortDirection direction, string?[] expected)
+    {
+        // Text order would put "-10" before "-2" and "100" before "3"; "viel" precedes "1,5" in the input.
+        var rows = DateRows("3", "viel", "", "-2", "100", null, "1,5", "0", "-10");
+
+        var page = PluginPageRows.SortAndPageInMemory(
+            rows, new PluginPageQuery { SortKey = "at", SortDirection = direction, SortAsNumber = true });
+
+        Assert.Equal(expected, page.Rows.Select(r => r["at"]));
+    }
+
+    [Fact]
+    public void SortAndPageInMemory_SortAsNumber_AppliesInsideGroupPartitions()
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, string?>> rows =
+        [
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "500" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "12.5" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "g", ["at"] = "-7" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "h", ["at"] = "Kopf" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "h", ["at"] = "2" },
+            new Dictionary<string, string?> { [PluginPageRowKeys.GroupKey] = "h", ["at"] = "-1" },
+        ];
+
+        var page = PluginPageRows.SortAndPageInMemory(
+            rows, new PluginPageQuery { SortKey = "at", SortDirection = PluginSortDirection.Descending, SortAsNumber = true });
+
+        Assert.Equal(["500", "12.5", "-7", "", "Kopf", "2", "-1"], page.Rows.Select(r => r["at"]));
+    }
+
+    [Fact]
+    public async Task LegacyProvider_SortsAmounts_ThroughTheDefaultImplementation()
+    {
+        IPluginPageProvider provider = new LegacyProvider("100", "-2", "3", "-10");
+
+        var page = await provider.GetRowsPageAsync(
+            context: null!, new PluginPageQuery { SortKey = "name", SortAsNumber = true });
+
+        Assert.Equal(["-10", "-2", "3", "100"], page.Rows.Select(r => r["name"]));
+    }
+
+    [Theory]
+    [InlineData("-1234.5", -1234.5)]
+    [InlineData("+3", 3)]
+    [InlineData(" 0.00 ", 0)]
+    public void TryParseAmount_ReadsInvariantDecimals(string text, double expected)
+    {
+        Assert.True(PluginPageRows.TryParseAmount(text, out var value));
+        Assert.Equal((decimal)expected, value);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("1,5")]
+    [InlineData("1.234,56 €")]
+    [InlineData("1e3")]
+    [InlineData("abc")]
+    public void TryParseAmount_RejectsAnythingElse(string? text)
+        => Assert.False(PluginPageRows.TryParseAmount(text, out _));
+
+    // ---------------------------------------------------------------------------------------
     // Host-side clamping
     // ---------------------------------------------------------------------------------------
 

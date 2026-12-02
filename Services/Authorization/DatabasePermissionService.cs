@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ClubGear.Services.Authorization;
 
-public class DatabasePermissionService : IPermissionService
+public class DatabasePermissionService : IPermissionService, IUserRoleService
 {
     private const string MasterAdminClaimType = "clubgear.system-role";
     private const string MasterAdminClaimValue = "master-admin";
@@ -39,18 +39,7 @@ public class DatabasePermissionService : IPermissionService
             return true;
         }
 
-        var roleNames = user.FindAll(ClaimTypes.Role).Select(c => c.Value).Distinct().ToList();
-
-        // Merge DB roles with cookie claims on every request.
-        // This prevents stale sign-in cookies from causing false AccessDenied responses
-        // after role changes (e.g., bootstrap admin assignment).
-        var appUser = await _userManager.GetUserAsync(user);
-        if (appUser is not null)
-        {
-            var dbRoles = await _userManager.GetRolesAsync(appUser);
-            roleNames.AddRange(dbRoles.Where(r => !string.IsNullOrWhiteSpace(r)));
-            roleNames = roleNames.Distinct().ToList();
-        }
+        var roleNames = await ResolveRoleNamesAsync(user);
 
         if (roleNames.Count == 0)
         {
@@ -63,5 +52,50 @@ public class DatabasePermissionService : IPermissionService
                 rp => roleNames.Contains(rp.RoleName) &&
                       (rp.PermissionKey == permissionKey || rp.PermissionKey == PermissionKeys.Wildcard),
                 cancellationToken);
+    }
+
+    public async Task<bool> IsInRoleAsync(ClaimsPrincipal user, string roleName, CancellationToken cancellationToken = default)
+    {
+        // API keys are service accounts and never hold roles, whatever claims they carry.
+        if (user.Identity?.IsAuthenticated != true
+            || string.IsNullOrWhiteSpace(roleName)
+            || user.HasClaim(c => c.Type == Core.ApiKeyService.ServiceAccountClaimType))
+        {
+            return false;
+        }
+
+        var roleNames = await ResolveRoleNamesAsync(user);
+        return roleNames.Contains(roleName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public async Task<IReadOnlyList<string>> GetRoleNamesAsync(CancellationToken cancellationToken = default)
+    {
+        var names = await _dbContext.Roles
+            .AsNoTracking()
+            .Where(r => r.Name != null)
+            .Select(r => r.Name!)
+            .ToListAsync(cancellationToken);
+
+        // Ordered in memory: SQLite cannot ORDER BY a culture-aware comparison.
+        return names.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    /// <summary>
+    /// Role claims from the cookie merged with the DB roles. The DB merge prevents stale sign-in
+    /// cookies from causing false AccessDenied responses after role changes (e.g., bootstrap admin
+    /// assignment). Callers must check authentication first.
+    /// </summary>
+    private async Task<List<string>> ResolveRoleNamesAsync(ClaimsPrincipal user)
+    {
+        var roleNames = user.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList();
+
+        var appUser = await _userManager.GetUserAsync(user);
+        if (appUser is not null)
+        {
+            var dbRoles = await _userManager.GetRolesAsync(appUser);
+            roleNames.AddRange(dbRoles.Where(r => !string.IsNullOrWhiteSpace(r)));
+        }
+
+        return roleNames.Distinct().ToList();
     }
 }

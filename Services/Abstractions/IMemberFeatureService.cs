@@ -54,6 +54,25 @@ public interface IMemberFeatureService
         return Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());
     }
 
+    /// <summary>
+    /// CORE-56. Least-data picker search: active, not deceased members only, labelled with
+    /// <see cref="Member.FullName"/> (no member number). Empty unless one term has at least 3
+    /// characters; <paramref name="limit"/> is clamped to 1..20.
+    /// </summary>
+    Task<IReadOnlyList<MemberReferenceOption>> SearchForPickerAsync(string? query, int limit = 10, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<MemberReferenceOption>>(Array.Empty<MemberReferenceOption>());
+    }
+
+    /// <summary>
+    /// CORE-56. <see cref="Member.FullName"/> by id, any member status; unknown ids are omitted.
+    /// At most 200 distinct ids, more throw <see cref="ArgumentOutOfRangeException"/>.
+    /// </summary>
+    Task<IReadOnlyDictionary<int, string>> GetDisplayNamesAsync(IEnumerable<int> ids, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyDictionary<int, string>>(new Dictionary<int, string>());
+    }
+
     Task CreateAsync(Member member, string? actor, CancellationToken cancellationToken = default);
 
     Task<MemberMutationStatus> UpdateAsync(Member member, string? actor, CancellationToken cancellationToken = default);

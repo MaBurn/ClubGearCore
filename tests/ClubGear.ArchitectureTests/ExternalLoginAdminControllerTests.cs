@@ -347,6 +347,40 @@ public sealed class ExternalLoginAdminControllerTests
 
         var result = await ctrl.Test(provider: null);
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        var message = badRequest.Value!.GetType().GetProperty("message")!.GetValue(badRequest.Value);
+        Assert.Equal("Kein Provider angegeben.", message);
+    }
+
+    // ------------------------------------------------------------------
+    // Index view texts — "du" form and real umlauts (CORE-41)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void IndexView_UsesDuForm_AndRealUmlauts()
+    {
+        var view = File.ReadAllText(Path.Combine(ProjectRoot(), "Views", "Admin", "ExternalLogin", "Index.cshtml"));
+
+        Assert.Contains("Installiere ein Plugin, das einen Identity Provider bereitstellt.", view, StringComparison.Ordinal);
+        Assert.Contains("Nicht verfügbar", view, StringComparison.Ordinal);
+        Assert.Contains("Schlüssel", view, StringComparison.Ordinal);
+        Assert.Contains("Prüfung läuft", view, StringComparison.Ordinal);
+        foreach (var old in new[] { "Installieren Sie", "verfuegbar", "Schluessel", "Pruefung", "laeuft" })
+        {
+            Assert.DoesNotContain(old, view, StringComparison.Ordinal);
+        }
+    }
+
+    private static string ProjectRoot()
+    {
+        for (var current = new DirectoryInfo(AppContext.BaseDirectory); current is not null; current = current.Parent)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "ClubGear.csproj")))
+            {
+                return current.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Projektwurzel mit ClubGear.csproj wurde nicht gefunden.");
     }
 }

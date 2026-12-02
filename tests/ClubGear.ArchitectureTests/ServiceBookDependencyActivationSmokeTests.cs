@@ -150,7 +150,9 @@ public sealed class ServiceBookDependencyActivationSmokeTests
         var zipPath = Path.Combine(distDir, "ServiceBook-1.0.3.zip");
         var shaPath = Path.Combine(distDir, "ServiceBook-1.0.3.sha256");
         var signatureBase64Path = Path.Combine(distDir, "ServiceBook-1.0.3.signature.b64");
-        var publicKeyPath = Path.Combine(distDir, "signer-public.pem");
+        // ServiceBook rotated its signing key with 1.1.0, so dist/signer-public.pem no longer verifies
+        // 1.0.3. The fixture is the public key that signed 1.0.0 to 1.0.4 (plugin commit 8db11f9).
+        var publicKeyPath = GetProjectFilePath("tests", "ClubGear.ArchitectureTests", "Fixtures", "servicebook-1.0.x-signer-public.pem");
 
         Assert.True(File.Exists(zipPath), $"Packaged ZIP not found at {zipPath}. Run scripts/package-plugin.sh for ServiceBook first.");
         Assert.True(File.Exists(shaPath), $"SHA-256 file not found at {shaPath}.");

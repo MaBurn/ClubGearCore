@@ -173,7 +173,8 @@ public sealed class AccountControllerExternalLoginTests
 
         var result = await ctrl.ExternalLoginChallenge("unknown-provider");
 
-        Assert.IsType<BadRequestObjectResult>(result);
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Unbekannter Anbieter oder unvollständige Konfiguration.", badRequest.Value);
     }
 
     // ------------------------------------------------------------------
@@ -271,5 +272,51 @@ public sealed class AccountControllerExternalLoginTests
         var result = await ctrl.ExternalLoginCallback();
 
         Assert.IsType<ViewResult>(result);
+    }
+
+    [Fact]
+    public async Task ExternalLoginCallback_FallsBackToGermanError_WhenOutcomeHasNoMessage()
+    {
+        var loginSvc = new StubExternalLoginService
+        {
+            CallbackOutcome = new ExternalLoginOutcome(ExternalLoginStatus.InternalError)
+        };
+        using var ctrl = CreateController(loginSvc: loginSvc);
+
+        await ctrl.ExternalLoginCallback();
+
+        var error = Assert.Single(ctrl.ModelState[string.Empty]!.Errors);
+        Assert.Equal("Die externe Anmeldung ist fehlgeschlagen.", error.ErrorMessage);
+    }
+
+    // ------------------------------------------------------------------
+    // ExternalLoginCallback view — "du" form and real umlauts (CORE-41)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void ExternalLoginCallbackView_UsesDuForm_AndRealUmlauts()
+    {
+        var view = File.ReadAllText(Path.Combine(ProjectRoot(), "Views", "Account", "ExternalLoginCallback.cshtml"));
+
+        Assert.Contains("Dein externes Konto", view, StringComparison.Ordinal);
+        Assert.Contains("Bitte melde dich zunächst mit deinem bestehenden Passwort an", view, StringComparison.Ordinal);
+        Assert.Contains("Zurück zur Anmeldung", view, StringComparison.Ordinal);
+        foreach (var old in new[] { "Ihr ", "Ihrem", "Ihren", "Sie ", "&uuml;", "&auml;" })
+        {
+            Assert.DoesNotContain(old, view, StringComparison.Ordinal);
+        }
+    }
+
+    private static string ProjectRoot()
+    {
+        for (var current = new DirectoryInfo(AppContext.BaseDirectory); current is not null; current = current.Parent)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "ClubGear.csproj")))
+            {
+                return current.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Projektwurzel mit ClubGear.csproj wurde nicht gefunden.");
     }
 }

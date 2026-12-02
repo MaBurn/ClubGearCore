@@ -162,6 +162,20 @@ public sealed class MessagesControllerTests
         public void SaveTempData(HttpContext context, IDictionary<string, object?> values) { }
     }
 
+    [Theory]
+    [InlineData("/plugin-pages/acme.rental/rentals/detail/7", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("https://evil.example/plugin-pages/x", false)]
+    [InlineData("//evil.example/plugin-pages/x", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("/Admin/Functions", false)]
+    [InlineData("/PLUGIN-PAGES/x/y/detail/z", false)]
+    public void Detail_Shows_The_Open_Link_Only_For_A_Plugin_Page_Path(string? linkUrl, bool shown)
+    {
+        Assert.Equal(shown, MessageThreadViewModel.ShowsLink(new Message { LinkUrl = linkUrl }));
+    }
+
     private sealed class StubMessageService : IMessageService
     {
         public Dictionary<int, IReadOnlyList<MessageThreadSummary>> Threads { get; } = [];
@@ -181,7 +195,7 @@ public sealed class MessagesControllerTests
 
         public Task<Message> PostAsync(
             long threadId, string body, string authorKind = MessageAuthorKinds.System,
-            int? authorMemberId = null, CancellationToken ct = default)
+            int? authorMemberId = null, string? linkUrl = null, CancellationToken ct = default)
         {
             if (PostThrows is not null)
             {

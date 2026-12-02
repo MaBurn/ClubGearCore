@@ -17,7 +17,8 @@ internal static class PluginTestPackageBuilder
         bool isActive = true,
         CancellationToken cancellationToken = default)
     {
-        var packageBytes = CreatePluginPackage(moduleId, displayName, entryPoint);
+        var permissionsJson = System.Text.Json.JsonSerializer.Serialize(ResolvePermissions(entryPoint));
+        var packageBytes = CreatePluginPackage(moduleId, displayName, entryPoint, permissionsJson);
         var packageHash = Convert.ToHexString(SHA256.HashData(packageBytes));
         var packagePath = await packageStore.SaveAsync(moduleId, packageHash, packageBytes, cancellationToken);
         var now = DateTime.UtcNow;
@@ -36,14 +37,40 @@ internal static class PluginTestPackageBuilder
             PackagePath = packagePath,
             IsActive = isActive,
             LastError = null,
-            PermissionsJson = "[\"members.read\"]",
+            PermissionsJson = permissionsJson,
             ExtensionPointsJson = "[\"member.detail\"]",
             InstalledAtUtc = now,
             UpdatedAtUtc = now
         };
     }
 
-    private static byte[] CreatePluginPackage(string moduleId, string displayName, string entryPoint)
+    /// <summary>
+    /// A well-built package's plugin.json lists the same permissions as its code manifest, and the
+    /// loader refuses code permissions beyond the stored ones. So the fixture mirrors the entry
+    /// point's code manifest when it can construct it, and falls back to members.read.
+    /// </summary>
+    private static IReadOnlyList<string> ResolvePermissions(string entryPoint)
+    {
+        try
+        {
+            var type = Type.GetType(entryPoint);
+            if (type is not null
+                && typeof(ClubGear.Plugin.Contracts.IPluginModule).IsAssignableFrom(type)
+                && type.GetConstructor(Type.EmptyTypes) is not null
+                && Activator.CreateInstance(type) is ClubGear.Plugin.Contracts.IPluginModule module)
+            {
+                return module.Manifest.Permissions;
+            }
+        }
+        catch (Exception)
+        {
+            // Fall through: an entry point the fixture cannot construct keeps the default.
+        }
+
+        return ["members.read"];
+    }
+
+    private static byte[] CreatePluginPackage(string moduleId, string displayName, string entryPoint, string permissionsJson)
     {
         var manifest = $$"""
         {
@@ -54,7 +81,7 @@ internal static class PluginTestPackageBuilder
           "license": "Proprietary",
           "entryPoint": "{{entryPoint}}",
           "requiredCoreVersion": ">=1.0.0",
-          "permissions": ["members.read"],
+          "permissions": {{permissionsJson}},
           "extensionPoints": ["member.detail"]
         }
         """;

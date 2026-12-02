@@ -113,6 +113,96 @@ public sealed class MemberPluginSlotServiceTests
         Assert.Empty(result.Actions);
     }
 
+    // Contract 1.18.0. The host enforces a member slot's declared RequiredPermission itself. The
+    // user below holds the action's own key (members.manage) but not the slot permission
+    // (members.read), so only the host-side slot check can explain an empty result.
+    [Fact]
+    public async Task GetSlotsAsync_HidesEverySlotKind_WhenTheSlotsRequiredPermissionIsMissing()
+    {
+        var registry = new PluginRegistry();
+        RegisterRuntime(registry, new Plugins.RuntimeLoadedPluginModuleA(), requiredPermission: PermissionKeys.MembersRead);
+        var (slotService, memberService) = CreateSlotService(registry);
+
+        var result = await slotService.GetSlotsAsync(memberService.Member, BuildUser(PermissionKeys.MembersManage));
+
+        Assert.Empty(result.DetailCards);
+        Assert.Empty(result.EditTabs);
+        Assert.Empty(result.StatusBadges);
+        Assert.Empty(result.Actions);
+    }
+
+    [Fact]
+    public async Task GetSlotsAsync_ShowsEverySlotKind_WhenTheSlotsRequiredPermissionIsHeld()
+    {
+        var registry = new PluginRegistry();
+        RegisterRuntime(registry, new Plugins.RuntimeLoadedPluginModuleA(), requiredPermission: PermissionKeys.MembersRead);
+        var (slotService, memberService) = CreateSlotService(registry);
+
+        var result = await slotService.GetSlotsAsync(
+            memberService.Member,
+            BuildUser(PermissionKeys.MembersRead, PermissionKeys.MembersManage));
+
+        Assert.Single(result.DetailCards);
+        Assert.Single(result.EditTabs);
+        Assert.Single(result.StatusBadges);
+        Assert.Single(result.Actions);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_Refuses_WhenTheSlotsRequiredPermissionIsMissing()
+    {
+        var registry = new PluginRegistry();
+        RegisterRuntime(registry, new Plugins.RuntimeLoadedPluginModuleA(), requiredPermission: PermissionKeys.MembersRead);
+        var (slotService, _) = CreateSlotService(registry);
+
+        var result = await slotService.ExecuteActionAsync(
+            new Models.MemberActions.PluginMemberActionRequest("plugin.runtime.a", "sync-a", 1),
+            BuildUser(PermissionKeys.MembersManage));
+
+        Assert.False(result.Success);
+    }
+
+    [Fact]
+    public async Task ExecuteActionAsync_Runs_WhenTheSlotsRequiredPermissionIsHeld()
+    {
+        var registry = new PluginRegistry();
+        RegisterRuntime(registry, new Plugins.RuntimeLoadedPluginModuleA(), requiredPermission: PermissionKeys.MembersRead);
+        var (slotService, _) = CreateSlotService(registry);
+
+        var result = await slotService.ExecuteActionAsync(
+            new Models.MemberActions.PluginMemberActionRequest("plugin.runtime.a", "sync-a", 1),
+            BuildUser(PermissionKeys.MembersRead, PermissionKeys.MembersManage));
+
+        Assert.True(result.Success);
+    }
+
+    // A failing permission check must deny only the gated plugin's slots, not break the member page.
+    [Fact]
+    public async Task GetSlotsAsync_SkipsOnlyTheGatedPlugin_WhenItsPermissionCheckThrows()
+    {
+        var registry = new PluginRegistry();
+        RegisterRuntime(registry, new Plugins.RuntimeLoadedPluginModuleA(), requiredPermission: PermissionKeys.MembersRead);
+        RegisterRuntime(registry, new Plugins.RuntimeLoadedPluginModuleB());
+        var memberService = new FakeMemberFeatureService();
+        var adapter = new PluginRuntimeAdapter(
+            new ThrowingPermissionFacade(),
+            new NoOpAuditFacade(),
+            new NoOpNotificationFacade(),
+            memberService,
+            NullLogger<PluginRuntimeAdapter>.Instance);
+        var slotService = new MemberPluginSlotService(
+            registry,
+            Plugins.TestContributionActivatorFactory.Create(registry, adapter),
+            adapter,
+            memberService,
+            NullLogger<MemberPluginSlotService>.Instance);
+
+        var result = await slotService.GetSlotsAsync(memberService.Member, BuildUser(PermissionKeys.MembersRead));
+
+        var card = Assert.Single(result.DetailCards);
+        Assert.Equal("plugin.runtime.b", card.ModuleId);
+    }
+
     [Fact]
     public async Task MembersController_Details_StoresResolvedPluginSlotsInViewData()
     {
@@ -225,10 +315,25 @@ public sealed class MemberPluginSlotServiceTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
-    private static void RegisterRuntime(PluginRegistry registry, IPluginModule module)
+    private static (MemberPluginSlotService Service, FakeMemberFeatureService Members) CreateSlotService(PluginRegistry registry)
+    {
+        var memberService = new FakeMemberFeatureService();
+        var service = new MemberPluginSlotService(
+            registry,
+            Plugins.TestContributionActivatorFactory.Create(registry, CreateRuntimeAdapter(memberService)),
+            CreateRuntimeAdapter(memberService),
+            memberService,
+            NullLogger<MemberPluginSlotService>.Instance);
+        return (service, memberService);
+    }
+
+    private static void RegisterRuntime(PluginRegistry registry, IPluginModule module, string? requiredPermission = null)
     {
         var sink = new RecordingContributionSink();
         module.RegisterContributions(sink);
+        var memberProviders = sink.MemberProviders
+            .Select(provider => provider with { RequiredPermission = requiredPermission })
+            .ToArray();
 
         var runtime = new RegisteredPluginRuntime(
             module.Manifest.ModuleId,
@@ -237,7 +342,7 @@ public sealed class MemberPluginSlotServiceTests
             $"test:{module.Manifest.ModuleId}",
             sink.Routes,
             sink.Services,
-            sink.MemberProviders,
+            memberProviders,
             sink.BackgroundJobs,
             sink.NavEntries,
             Array.Empty<PluginAuditSinkContribution>(),
@@ -315,6 +420,16 @@ public sealed class MemberPluginSlotServiceTests
 
         public Task<MembersImportResult> ImportCsvAsync(Stream csvStream, string? actor, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+    }
+
+    private sealed class ThrowingPermissionFacade : IExtensionPermissionFacade
+    {
+        public Task<bool> HasPermissionAsync(
+            ClaimsPrincipal user,
+            string permissionKey,
+            IReadOnlyCollection<string> declaredPermissions,
+            CancellationToken cancellationToken = default)
+            => throw new ClubGear.Services.UserFriendlyException("Berechtigungen konnten nicht geladen werden.");
     }
 
     private sealed class ClaimsBackedPermissionFacade : IExtensionPermissionFacade

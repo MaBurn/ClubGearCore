@@ -86,6 +86,19 @@ public sealed class PluginAdminDeleteMvcTests
     // ── 4.2 Delete POST ──────────────────────────────────────────────────────
 
     [Fact]
+    public async Task Delete_PassesTheSignedInUserName_AsTheAuditActor()
+    {
+        var uninstallService = new FakePluginUninstallService();
+        using var sut = BuildSut(uninstallService: uninstallService);
+        sut.ControllerContext.HttpContext.User = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, "admin@example.invalid")], "Test"));
+
+        await sut.Delete("plugin.test", removeData: true);
+
+        Assert.Equal("admin@example.invalid", uninstallService.LastActor);
+    }
+
+    [Fact]
     public async Task Delete_WithMissingModuleId_SetsFeedbackAndRedirects()
     {
         var uninstallService = new FakePluginUninstallService
@@ -194,7 +207,12 @@ public sealed class PluginAdminDeleteMvcTests
         public Func<string, bool, CancellationToken, Task<PluginUninstallResult>> OnUninstall { get; set; }
             = (_, _, _) => Task.FromResult(new PluginUninstallResult(true, "uninstalled", "ok"));
 
-        public Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, CancellationToken ct = default)
-            => OnUninstall(moduleId, removeData, ct);
+        public string? LastActor { get; private set; }
+
+        public Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, string? actor = null, CancellationToken ct = default)
+        {
+            LastActor = actor;
+            return OnUninstall(moduleId, removeData, ct);
+        }
     }
 }

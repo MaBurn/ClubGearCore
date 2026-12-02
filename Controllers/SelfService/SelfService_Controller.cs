@@ -14,15 +14,18 @@ public class SelfServiceController : Controller
     private readonly ISelfServiceFeatureService _selfServiceFeatureService;
     private readonly IMemberPluginSlotService _memberPluginSlotService;
     private readonly ISelfServiceSectionService _selfServiceSectionService;
+    private readonly IMemberNotificationPreferenceService _notificationPreferences;
 
     public SelfServiceController(
         ISelfServiceFeatureService selfServiceFeatureService,
         IMemberPluginSlotService memberPluginSlotService,
-        ISelfServiceSectionService selfServiceSectionService)
+        ISelfServiceSectionService selfServiceSectionService,
+        IMemberNotificationPreferenceService notificationPreferences)
     {
         _selfServiceFeatureService = selfServiceFeatureService;
         _memberPluginSlotService = memberPluginSlotService;
         _selfServiceSectionService = selfServiceSectionService;
+        _notificationPreferences = notificationPreferences;
     }
 
     [HttpGet]
@@ -45,6 +48,44 @@ public class SelfServiceController : Controller
         }
 
         return View(outcome.Member);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Notifications(CancellationToken cancellationToken = default)
+    {
+        var outcome = await _selfServiceFeatureService.GetDashboardAsync(User, cancellationToken);
+        if (outcome.RequiresChallenge)
+        {
+            return Challenge();
+        }
+
+        if (outcome.Member is null)
+        {
+            return RedirectToAction(nameof(Index));
+        }
+
+        return View(await _notificationPreferences.GetAsync(outcome.Member.Id, cancellationToken));
+    }
+
+    // The member is always the signed-in one; the form carries no member id.
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Notifications(List<MemberNotificationChoice>? choices, CancellationToken cancellationToken = default)
+    {
+        var outcome = await _selfServiceFeatureService.GetDashboardAsync(User, cancellationToken);
+        if (outcome.RequiresChallenge)
+        {
+            return Challenge();
+        }
+
+        if (outcome.Member is null)
+        {
+            return RedirectToAction(nameof(Index));
+        }
+
+        await _notificationPreferences.SaveAsync(outcome.Member.Id, choices ?? [], cancellationToken);
+        TempData["Success"] = "Benachrichtigungseinstellungen gespeichert.";
+        return RedirectToAction(nameof(Notifications));
     }
 
     [HttpGet]

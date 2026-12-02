@@ -1,0 +1,38 @@
+@using ClubGear.Services.Abstractions
+@model (IReadOnlyList<NavigationLink> Links, bool Side)
+@{
+    // The fixed links of a dropdown or side group. Links with a Section get a heading, and a divider
+    // when a new section starts after another one, so a long menu reads as a few clear blocks.
+    string? previous = null;
+}
+@foreach (var link in Model.Links)
+{
+    if (link.Section is not null && link.Section != previous)
+    {
+        if (previous is not null && !Model.Side)
+        {
+            <li><hr class="dropdown-divider" /></li>
+        }
+
+        <li class="@(Model.Side ? "nav-item cg-nav-heading" : null)">
+            @if (Model.Side)
+            {
+                <span class="cg-nav-heading__text">@link.Section</span>
+            }
+            else
+            {
+                <h6 class="dropdown-header">@link.Section</h6>
+            }
+        </li>
+    }
+
+    previous = link.Section;
+    if (Model.Side)
+    {
+        <li class="nav-item"><a class="nav-link" href="@link.Href">@if (link.Icon is not null){<i class="bi @link.Icon"></i>} @link.Label</a></li>
+    }
+    else
+    {
+        <li><a class="dropdown-item" href="@link.Href">@if (link.Icon is not null){<i class="bi @link.Icon me-1"></i>}@link.Label</a></li>
+    }
+}

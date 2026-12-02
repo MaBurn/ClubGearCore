@@ -1,7 +1,8 @@
 @using ClubGear.Plugin.Contracts
+@using ClubGear.Services.Core
 @using System.Text.Json
 @using System.Text.Json.Serialization
-@model (PluginPageDefinition Definition, IReadOnlyDictionary<string, string?> Row, string ModuleId, string EntityKey)
+@model (PluginPageDefinition Definition, IReadOnlyDictionary<string, string?> Row, string ModuleId, string EntityKey, IReadOnlyDictionary<string, PluginFileReference> Files)
 @{
     var definition = Model.Definition;
     var row = Model.Row;
@@ -18,13 +19,10 @@
     };
 
     var rowCommands = definition.Commands.Where(c => c.RequiresEntityKey).ToList();
-    var availableCommands = row.TryGetValue("AvailableCommands", out var availableCommandsValue)
-        && !string.IsNullOrWhiteSpace(availableCommandsValue)
-            ? availableCommandsValue
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : null;
-    var commandArguments = row.TryGetValue("CommandArguments", out var commandArgumentsValue)
+    var availableCommands = PluginPageRenderRules.ParseAvailableCommands(row);
+    var disabledCommands = PluginPageRenderRules.ParseDisabledCommands(row);
+    var reasonCounter = 0;
+    var commandArguments = row.TryGetValue(PluginPageRowKeys.CommandArguments, out var commandArgumentsValue)
         ? commandArgumentsValue ?? "{}"
         : "{}";
     var visibleRowCommands = rowCommands
@@ -59,13 +57,9 @@
                             {
                                 @("–")
                             }
-                            else if (col.IsIconColumn)
-                            {
-                                <i class="bi @value" aria-hidden="true"></i>
-                            }
                             else
                             {
-                                @value
+                                <partial name="~/Views/PluginPage/_PluginPageCell.cshtml" model="(col, value, Model.Files)" />
                             }
                         </dd>
                     </div>
@@ -79,9 +73,31 @@
         <div class="cg-plugin-detail-actions d-flex flex-wrap gap-2">
             @foreach (var cmd in visibleRowCommands)
             {
+                if (disabledCommands.TryGetValue(cmd.Key, out var disabledReason))
+                {
+                    // Display only, as in Index.cshtml: the plugin still rejects the command server-side.
+                    var reasonId = $"cg-plugin-reason-{++reasonCounter}";
+                    <button type="button" class="btn btn-outline-secondary" disabled
+                            aria-describedby="@(disabledReason.Length > 0 ? reasonId : null)">
+                        @if (!string.IsNullOrEmpty(cmd.Icon))
+                        {
+                            <i class="bi @cmd.Icon me-1"></i>
+                        }
+                        @cmd.Label
+                    </button>
+                    if (disabledReason.Length > 0)
+                    {
+                        <span id="@reasonId" class="small text-muted cg-plugin-disabled-reason align-self-center">@disabledReason</span>
+                    }
+                    continue;
+                }
                 var schemaJson = System.Text.Json.JsonSerializer.Serialize(cmd.Schema ?? [], commandSchemaJsonOptions);
+                // Plain text with the row's {Key} placeholders filled; see Index.cshtml.
+                var confirmText = cmd.Confirmation is { } confirmation
+                    ? PluginPageRenderRules.ResolveConfirmation(confirmation.Message, row, commandArguments)
+                    : null;
                 <button type="button"
-                        class="btn btn-outline-secondary"
+                        class="btn @(cmd.Confirmation?.IsDestructive == true ? "btn-outline-danger" : "btn-outline-secondary")"
                         data-plugin-page-action="@cmd.Key"
                         data-module-id="@moduleId"
                         data-page-key="@definition.PageKey"
@@ -89,7 +105,11 @@
                         data-entity-key="@entityKey"
                         data-command-label="@cmd.Label"
                         data-command-schema="@schemaJson"
-                        data-command-arguments="@commandArguments">
+                        data-command-arguments="@commandArguments"
+                        data-command-confirm="@confirmText"
+                        data-command-confirm-title="@cmd.Confirmation?.Title"
+                        data-command-confirm-label="@cmd.Confirmation?.ConfirmLabel"
+                        data-command-destructive="@(cmd.Confirmation?.IsDestructive == true ? "true" : null)">
                     @if (!string.IsNullOrEmpty(cmd.Icon))
                     {
                         <i class="bi @cmd.Icon me-1"></i>
@@ -102,3 +122,5 @@
 </div>
 
 <partial name="~/Views/PluginPage/_PluginPageActionModal.cshtml" />
+<script src="~/js/plugin-member-picker.js" asp-append-version="true"></script>
+<script src="~/js/plugin-searchable-select.js" asp-append-version="true"></script>

@@ -42,9 +42,17 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPluginAuditSinkService, PluginAuditSinkService>();
         services.AddScoped<IEventLogService, DatabaseEventLogService>();
         services.AddScoped<IPermissionService, DatabasePermissionService>();
+        services.AddScoped<IUserRoleService, DatabasePermissionService>();
         services.AddScoped<ITemplateRenderer, SimpleTemplateRenderer>();
+        services.AddScoped<IMailTemplateService, MailTemplateService>();
+        services.AddScoped<IPasswordService, PasswordService>();
+        services.AddSingleton<BackgroundMailQueue>();
+        services.AddSingleton<IBackgroundMailQueue>(sp => sp.GetRequiredService<BackgroundMailQueue>());
+        services.AddHostedService<BackgroundMailSender>();
         services.AddScoped<IMessageComposer, MessageComposer>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IPluginNotificationService, PluginNotificationService>();
+        services.AddScoped<IMemberNotificationPreferenceService, MemberNotificationPreferenceService>();
         services.AddScoped<ISystemConfigService, SystemConfigService>();
         services.AddScoped<IPluginPageColumnPreferenceService, PluginPageColumnPreferenceService>();
         services.AddSingleton<IProfileImageStorageService, ProfileImageStorageService>();
@@ -99,7 +107,22 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPluginInstallerService, PluginInstallerService>();
         services.AddScoped<IPluginUninstallService, PluginUninstallService>();
         services.AddScoped<IPluginNavEntryService, PluginNavEntryService>();
+        services.AddScoped<INavigationLayoutService, NavigationLayoutService>();
         services.AddScoped<IPluginPageService, PluginPageService>();
+
+        // CORE-02. Files uploaded through generic plugin pages. The root must never be served as a
+        // static file, so startup fails when it lies inside wwwroot.
+        services.AddOptions<FileStorageOptions>()
+            .Configure<IConfiguration, IWebHostEnvironment>((options, configuration, environment) =>
+                options.RootPath = LocalFileStorageBackend.ResolveRoot(
+                    configuration["FileStorage:RootPath"], environment.ContentRootPath))
+            .Validate<IWebHostEnvironment>(
+                (options, environment) => !LocalFileStorageBackend.IsInside(options.RootPath, environment.WebRootPath),
+                "FileStorage:RootPath darf nicht innerhalb von wwwroot liegen, sonst waeren gespeicherte Dateien ohne Berechtigungspruefung abrufbar.")
+            .ValidateOnStart();
+        services.AddSingleton(sp => new LocalFileStorageBackend(
+            sp.GetRequiredService<IOptions<FileStorageOptions>>().Value.RootPath));
+        services.AddScoped<IFileStorageService, FileStorageService>();
 
         services.AddScoped<IImapMailboxService, ImapMailboxService>();
         // Inert while "BounceCheckEnabled" is off (the default): the poller wakes up, finds the

@@ -76,7 +76,7 @@ public sealed class EmailTransportGuardrailTests
     private static IEnumerable<string> EnumerateCoreSourceFiles()
     {
         var root = ProjectRoot();
-        var excludedTopLevel = new[] { "bin", "obj", "tests", "plugins", ".git", ".crispy", ".crispy-worktree" };
+        var excludedTopLevel = new[] { "bin", "obj", "tests", "plugins", ".git", ".crispy", ".crispy-worktree", ".claude" };
 
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {

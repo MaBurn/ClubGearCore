@@ -27,6 +27,8 @@ public class SmtpEmailNotificationChannel : INotificationChannel
 
     public string ChannelName => Name;
 
+    public string DisplayName => "E-Mail";
+
     public async Task<NotificationResult> SendAsync(NotificationMessage message, CancellationToken cancellationToken = default)
     {
         try
@@ -69,7 +71,7 @@ public class SmtpEmailNotificationChannel : INotificationChannel
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Fehler beim Versand einer E-Mail an {Recipient}", message.Recipient);
+            _logger.LogError(ex, "Fehler beim Versand über {Channel} (Zustellung {DeliveryId})", ChannelName, message.DeliveryId);
             return new NotificationResult(false, ChannelName, message.Recipient, ex.Message);
         }
     }
@@ -124,7 +126,7 @@ public class SmtpEmailNotificationChannel : INotificationChannel
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Kopie in den Gesendet-Ordner fehlgeschlagen fuer {Recipient}", message.Recipient);
+            _logger.LogWarning(ex, "Kopie in den Gesendet-Ordner fehlgeschlagen über {Channel} (Zustellung {DeliveryId})", ChannelName, message.DeliveryId);
         }
     }
 
@@ -149,7 +151,8 @@ public class SmtpEmailNotificationChannel : INotificationChannel
             From = new MailAddress(cfg.SenderAddress, cfg.SenderName),
             Subject = message.Subject,
             Body = message.Body,
-            IsBodyHtml = true
+            IsBodyHtml = true,
+            Priority = message.Metadata?.GetValueOrDefault("priority") == "high" ? MailPriority.High : MailPriority.Normal
         };
 
         mail.To.Add(message.Recipient);

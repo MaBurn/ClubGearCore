@@ -232,7 +232,7 @@ public sealed class PluginLifecycleSmokeTests
 
     private sealed class FakePluginUninstallService : IPluginUninstallService
     {
-        public Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, CancellationToken ct = default)
+        public Task<PluginUninstallResult> UninstallAsync(string moduleId, bool removeData, string? actor = null, CancellationToken ct = default)
             => Task.FromResult(new PluginUninstallResult(true, "uninstalled", "ok"));
     }
 

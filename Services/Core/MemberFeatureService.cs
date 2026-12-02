@@ -84,8 +84,7 @@ public sealed class MemberFeatureService : IMemberFeatureService
 
     public async Task<IReadOnlyList<MemberReferenceOption>> SearchForReferenceAsync(string? query, int limit = 10, CancellationToken cancellationToken = default)
     {
-        var terms = (query ?? string.Empty)
-            .Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var terms = SplitTerms(query);
 
         var candidates = await _db.Members
             .AsNoTracking()
@@ -94,20 +93,96 @@ public sealed class MemberFeatureService : IMemberFeatureService
             .Select(m => new { m.Id, m.FirstName, m.LastName, m.MemberNumber })
             .ToListAsync(cancellationToken);
 
-        // Every typed term (e.g. "Mustermann" and "Erika" from "Mustermann Erika") must match
-        // some field, but each term can match any of first name / last name / member number - this
-        // isn't translatable to SQL reliably across providers, so it's filtered in memory.
         var matches = terms.Length == 0
             ? candidates
-            : candidates.Where(m => terms.All(term =>
-                m.FirstName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                m.LastName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                (m.MemberNumber != null && m.MemberNumber.Contains(term, StringComparison.OrdinalIgnoreCase))));
+            : candidates.Where(m => MatchesAllTerms(terms, m.FirstName, m.LastName, m.MemberNumber));
 
         return matches
             .Take(limit)
             .Select(m => new MemberReferenceOption(m.Id, $"{m.LastName}, {m.FirstName}, {m.MemberNumber}"))
             .ToList();
+    }
+
+    // Every typed term (e.g. "Mustermann" and "Erika" from "Mustermann Erika") must match
+    // some field, but each term can match any of first name / last name / member number - this
+    // isn't translatable to SQL reliably across providers, so it's filtered in memory.
+    private static string[] SplitTerms(string? query)
+        => (query ?? string.Empty)
+            .Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static bool MatchesAllTerms(string[] terms, string firstName, string lastName, string? memberNumber)
+        => terms.All(term =>
+            firstName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            lastName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            (memberNumber != null && memberNumber.Contains(term, StringComparison.OrdinalIgnoreCase)));
+
+    private const int PickerMinTermLength = 3;
+    private const int PickerMaxLimit = 20;
+    private const int MaxDisplayNameIds = 200;
+
+    public async Task<IReadOnlyList<MemberReferenceOption>> SearchForPickerAsync(string? query, int limit = 10, CancellationToken cancellationToken = default)
+    {
+        var terms = SplitTerms(query);
+        if (!terms.Any(term => term.Length >= PickerMinTermLength))
+        {
+            return Array.Empty<MemberReferenceOption>();
+        }
+
+        limit = Math.Clamp(limit, 1, PickerMaxLimit);
+
+        // ponytail: matches on an in-memory projection of every active member (fine to ~10k members);
+        // beyond that, prefilter in SQL with Contains on the longest term before the in-memory AND.
+        var candidates = await _db.Members
+            .AsNoTracking()
+            .Where(m => m.IsActive && !m.IsDeceased)
+            .OrderBy(m => m.LastName)
+            .ThenBy(m => m.FirstName)
+            .Select(m => new { m.Id, m.FirstName, m.LastName, m.MemberNumber })
+            .ToListAsync(cancellationToken);
+
+        var hitIds = candidates
+            .Where(m => MatchesAllTerms(terms, m.FirstName, m.LastName, m.MemberNumber))
+            .Take(limit)
+            .Select(m => m.Id)
+            .ToList();
+
+        var names = await LoadDisplayNamesAsync(hitIds, cancellationToken);
+        // A member deleted between the two queries has no name: drop it instead of throwing.
+        return hitIds
+            .Where(names.ContainsKey)
+            .Select(id => new MemberReferenceOption(id, names[id]))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<int, string>> GetDisplayNamesAsync(IEnumerable<int> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var idList = ids.Distinct().ToList();
+        if (idList.Count > MaxDisplayNameIds)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ids), $"At most {MaxDisplayNameIds} member ids per call.");
+        }
+
+        return await LoadDisplayNamesAsync(idList, cancellationToken);
+    }
+
+    // FullName needs the membership type and metadata (Firma/Verein names), so only the given ids load them.
+    private async Task<Dictionary<int, string>> LoadDisplayNamesAsync(List<int> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+        {
+            return new Dictionary<int, string>();
+        }
+
+        var members = await _db.Members
+            .AsNoTracking()
+            .Include(m => m.MembershipType)
+            .Include(m => m.MetadataValues).ThenInclude(v => v.Field)
+            .Where(m => ids.Contains(m.Id))
+            .ToListAsync(cancellationToken);
+
+        return members.ToDictionary(m => m.Id, m => m.FullName);
     }
 
     public async Task<IReadOnlyDictionary<int, string>> GetReferenceLabelsAsync(IEnumerable<int> ids, CancellationToken cancellationToken = default)
@@ -537,8 +612,6 @@ public sealed class MemberFeatureService : IMemberFeatureService
         tracked.Leaved = member.Leaved;
         tracked.LastUpdated = DateTime.UtcNow;
         tracked.IsDeceased = member.IsDeceased;
-        tracked.NotifyViaEmail = member.NotifyViaEmail;
-        tracked.NotifyViaMatrix = member.NotifyViaMatrix;
         tracked.DataprivacyAccepted = member.DataprivacyAccepted;
         tracked.NewsletterConsent = member.NewsletterConsent;
         tracked.ProfileImagePath = member.ProfileImagePath;
@@ -634,8 +707,6 @@ public sealed class MemberFeatureService : IMemberFeatureService
             Leaved = member.Leaved,
             LastUpdated = member.LastUpdated,
             IsDeceased = member.IsDeceased,
-            NotifyViaEmail = member.NotifyViaEmail,
-            NotifyViaMatrix = member.NotifyViaMatrix,
             DataprivacyAccepted = member.DataprivacyAccepted,
             NewsletterConsent = member.NewsletterConsent,
             ProfileImagePath = member.ProfileImagePath,
@@ -702,8 +773,6 @@ public sealed class MemberFeatureService : IMemberFeatureService
             LastUpdated = member.LastUpdated,
             IsDeceased = member.IsDeceased,
             MembershipTypeId = member.MembershipTypeId,
-            NotifyViaEmail = member.NotifyViaEmail,
-            NotifyViaMatrix = member.NotifyViaMatrix,
             DataprivacyAccepted = member.DataprivacyAccepted,
             NewsletterConsent = member.NewsletterConsent,
             ProfileImagePath = member.ProfileImagePath,
@@ -745,9 +814,8 @@ public sealed class MemberFeatureService : IMemberFeatureService
         var lineNo = 0;
         var isFirstDataLine = true;
 
-        while (!reader.EndOfStream)
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
-            var line = await reader.ReadLineAsync(cancellationToken);
             lineNo++;
 
             if (string.IsNullOrWhiteSpace(line))
@@ -877,8 +945,6 @@ public sealed class MemberFeatureService : IMemberFeatureService
                 Leaved = existing.Leaved,
                 LastUpdated = existing.LastUpdated,
                 IsDeceased = existing.IsDeceased,
-                NotifyViaEmail = existing.NotifyViaEmail,
-                NotifyViaMatrix = existing.NotifyViaMatrix,
                 DataprivacyAccepted = existing.DataprivacyAccepted,
                 NewsletterConsent = existing.NewsletterConsent,
                 ProfileImagePath = existing.ProfileImagePath,

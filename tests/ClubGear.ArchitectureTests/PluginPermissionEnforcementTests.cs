@@ -60,7 +60,10 @@ public sealed class PluginPermissionEnforcementTests
             typeof(Plugins.RuntimeLoadedPluginModuleA).FullName!,
             isActive: false);
 
-        record.PermissionsJson = JsonSerializer.Serialize(new[] { "members.manage" });
+        // Stored permissions add one nobody here holds; they still cover the code manifest's,
+        // which the loader requires.
+        record.PermissionsJson = JsonSerializer.Serialize(
+            new Plugins.RuntimeLoadedPluginModuleA().Manifest.Permissions.Append("members.manage").ToArray());
         await fixture.Store.UpsertAsync(record);
 
         var registry = new PluginRegistry();
